@@ -233,12 +233,13 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
         setDate(today.startsWith(defaultMonthKey) ? today : `${defaultMonthKey}-01`);
         setExistingAttachmentId('');
       }
-      setPaymentMethod(sourceEntry.paymentMethod);
+      setPaymentMethod(sourceEntry.paymentMethod || methodOptions[0] || PAYMENT_METHODS[0] || 'Cash');
+      const safeFrom = (sourceEntry.paymentMethod || '').trim() || methodOptions[0] || PAYMENT_METHODS[0] || 'Cash';
       const defaultDest =
-        sourceEntry.transferToAccount ||
-        methodOptions.find((m) => m.toLowerCase() !== sourceEntry.paymentMethod.toLowerCase()) ||
+        (sourceEntry.transferToAccount || '').trim() ||
+        methodOptions.find((m) => m.toLowerCase() !== safeFrom.toLowerCase()) ||
         methodOptions[1] ||
-        'Cash';
+        '';
       setTransferToAccount(defaultDest);
       setDescription(
         sourceEntry.type === 'transfer'
@@ -261,24 +262,17 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
       setCustomSubcategory('');
       const today = getTodayISO();
       setDate(today.startsWith(defaultMonthKey) ? today : `${defaultMonthKey}-01`);
-      const initialFrom = defaultPaymentMethod || methodOptions[0] || PAYMENT_METHODS[0];
+      const initialFrom = defaultPaymentMethod || methodOptions[0] || PAYMENT_METHODS[0] || 'Cash';
       setPaymentMethod(initialFrom);
       const initialTo =
         methodOptions.find((m) => m.toLowerCase() !== initialFrom.toLowerCase()) ||
         methodOptions[1] ||
-        'JazzCash / EasyPaisa';
+        '';
       setTransferToAccount(initialTo);
       setDescription('');
       setExistingAttachmentId('');
     }
   }, [isOpen, editingEntry, duplicateFrom, suggestedTxCode, defaultMonthKey, defaultPaymentMethod, methodOptions, categories]);
-
-  if (!isOpen) return null;
-
-  const existingAttachment =
-    existingAttachmentId && attachments[existingAttachmentId]
-      ? attachments[existingAttachmentId]
-      : null;
 
   const resolvedExpenseCategory =
     type === 'expense'
@@ -288,7 +282,7 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
     VALIDATION_LIMITS.DATE_PATTERN.test(date) ? date.slice(0, 7) : defaultMonthKey;
   const parsedTypedAmount = Number(amountStr);
   const liveBudgetImpact = useMemo(() => {
-    if (!budgetAlertsEnabled || type !== 'expense') return null;
+    if (!isOpen || !budgetAlertsEnabled || type !== 'expense') return null;
     if (!Number.isFinite(parsedTypedAmount) || parsedTypedAmount <= 0) return null;
     return evaluateEntryBudgetImpact({
       entries,
@@ -299,6 +293,7 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
       excludeEntryId: editingEntry?.id,
     });
   }, [
+    isOpen,
     budgetAlertsEnabled,
     type,
     parsedTypedAmount,
@@ -308,6 +303,13 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
     resolvedExpenseCategory,
     editingEntry?.id,
   ]);
+
+  if (!isOpen) return null;
+
+  const existingAttachment =
+    existingAttachmentId && attachments[existingAttachmentId]
+      ? attachments[existingAttachmentId]
+      : null;
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -335,9 +337,21 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
     if (nextType === 'transfer') {
       setRepeatEnabled(false);
       setIncludeInShare(false);
-      if (transferToAccount.toLowerCase() === paymentMethod.toLowerCase()) {
-        const alt = methodOptions.find((m) => m.toLowerCase() !== paymentMethod.toLowerCase());
-        if (alt) setTransferToAccount(alt);
+      const safeFrom =
+        methodOptions.find((m) => m.toLowerCase() === (paymentMethod || '').trim().toLowerCase()) ||
+        methodOptions[0] ||
+        PAYMENT_METHODS[0] ||
+        'Cash';
+      if (safeFrom !== paymentMethod) {
+        setPaymentMethod(safeFrom);
+      }
+      const hasValidDest =
+        Boolean(transferToAccount) &&
+        transferToAccount.trim().toLowerCase() !== safeFrom.toLowerCase() &&
+        methodOptions.some((m) => m.toLowerCase() === transferToAccount.trim().toLowerCase());
+      if (!hasValidDest) {
+        const alt = methodOptions.find((m) => m.toLowerCase() !== safeFrom.toLowerCase()) || '';
+        setTransferToAccount(alt);
       }
       return;
     }
@@ -696,7 +710,16 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
                   <select
                     id="entry-from-account"
                     value={paymentMethod}
-                    onChange={(e) => setPaymentMethod(e.target.value)}
+                    onChange={(e) => {
+                      const nextFrom = e.target.value;
+                      setPaymentMethod(nextFrom);
+                      if (transferToAccount.toLowerCase() === nextFrom.toLowerCase()) {
+                        const alt = methodOptions.find(
+                          (m) => m.toLowerCase() !== nextFrom.toLowerCase()
+                        );
+                        setTransferToAccount(alt || '');
+                      }
+                    }}
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-sm font-medium text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
                   >
                     {methodOptions.map((m) => (

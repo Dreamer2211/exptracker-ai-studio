@@ -108,12 +108,11 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     if (!isOpen) return;
     const targetType: TransactionType =
       initialType === 'income' || initialType === 'transfer' ? initialType : 'expense';
-    const defaultFrom = methodOptions[0] || 'Cash';
+    const defaultFrom = methodOptions[0] || PAYMENT_METHODS[0] || 'Cash';
     const altTo =
       methodOptions.find((m) => m.toLowerCase() !== defaultFrom.toLowerCase()) ||
       methodOptions[1] ||
-      methodOptions[0] ||
-      'JazzCash / EasyPaisa';
+      '';
 
     setType(targetType);
     setAmountStr('');
@@ -140,6 +139,21 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     setSubmitting(false);
     setTimeout(() => amountInputRef.current?.focus(), 60);
   }, [isOpen, initialType, defaultMonthKey, categories, methodOptions]);
+
+  const parsedAmount = Number(amountStr);
+  const targetMonthKey =
+    VALIDATION_LIMITS.DATE_PATTERN.test(date) ? date.slice(0, 7) : defaultMonthKey;
+  const liveBudgetImpact = useMemo(() => {
+    if (!isOpen || !budgetAlertsEnabled || type !== 'expense') return null;
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return null;
+    return evaluateEntryBudgetImpact({
+      entries,
+      monthlyConfig: monthlyConfigs[targetMonthKey],
+      monthKey: targetMonthKey,
+      category,
+      newAmount: parsedAmount,
+    });
+  }, [isOpen, budgetAlertsEnabled, type, parsedAmount, entries, monthlyConfigs, targetMonthKey, category]);
 
   if (!isOpen) return null;
 
@@ -169,9 +183,21 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     if (nextType === 'transfer') {
       setCategory('Transfer');
       setSubcategory('');
-      if (!transferToAccount || transferToAccount.toLowerCase() === paymentMethod.toLowerCase()) {
-        const alt = methodOptions.find((m) => m.toLowerCase() !== paymentMethod.toLowerCase());
-        setTransferToAccount(alt || '');
+      const safeFrom =
+        methodOptions.find((m) => m.toLowerCase() === (paymentMethod || '').trim().toLowerCase()) ||
+        methodOptions[0] ||
+        PAYMENT_METHODS[0] ||
+        'Cash';
+      if (safeFrom !== paymentMethod) {
+        setPaymentMethod(safeFrom);
+      }
+      const hasValidDest =
+        Boolean(transferToAccount) &&
+        transferToAccount.trim().toLowerCase() !== safeFrom.toLowerCase() &&
+        methodOptions.some((m) => m.toLowerCase() === transferToAccount.trim().toLowerCase());
+      if (!hasValidDest) {
+        const alt = methodOptions.find((m) => m.toLowerCase() !== safeFrom.toLowerCase()) || '';
+        setTransferToAccount(alt);
       }
       return;
     }
@@ -182,21 +208,6 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     setCategory(list[0]?.name || 'Other');
     setSubcategory(list[0]?.subcategories?.[0] || '');
   };
-
-  const parsedAmount = Number(amountStr);
-  const targetMonthKey =
-    VALIDATION_LIMITS.DATE_PATTERN.test(date) ? date.slice(0, 7) : defaultMonthKey;
-  const liveBudgetImpact = useMemo(() => {
-    if (!budgetAlertsEnabled || type !== 'expense') return null;
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return null;
-    return evaluateEntryBudgetImpact({
-      entries,
-      monthlyConfig: monthlyConfigs[targetMonthKey],
-      monthKey: targetMonthKey,
-      category,
-      newAmount: parsedAmount,
-    });
-  }, [budgetAlertsEnabled, type, parsedAmount, entries, monthlyConfigs, targetMonthKey, category]);
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -422,7 +433,16 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                 </label>
                 <select
                   value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
+                  onChange={(e) => {
+                    const nextFrom = e.target.value;
+                    setPaymentMethod(nextFrom);
+                    if (transferToAccount.toLowerCase() === nextFrom.toLowerCase()) {
+                      const alt = methodOptions.find(
+                        (m) => m.toLowerCase() !== nextFrom.toLowerCase()
+                      );
+                      setTransferToAccount(alt || '');
+                    }
+                  }}
                   className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-semibold text-slate-900 dark:text-white"
                 >
                   {methodOptions.map((m) => (
