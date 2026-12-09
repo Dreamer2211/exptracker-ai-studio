@@ -1,0 +1,1224 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user ledger configuration and PII-isolated profile",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the ledger owner"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Owner display name"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Owner email address (private, never exposed to shared views)"
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 3,
+          "pattern": "^[A-Z]{3}$",
+          "description": "ISO 4217 currency code (PKR)"
+        },
+        "ledgerTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Title displayed on personal and read-only shared views"
+        },
+        "shareEnabled": {
+          "type": "boolean",
+          "description": "Whether the combined read-only share link is active"
+        },
+        "shareToken": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Capability token for combined read-only sharing"
+        },
+        "txShareEnabled": {
+          "type": "boolean",
+          "description": "Whether the Transactions-only read-only share link is active"
+        },
+        "txShareToken": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Capability token for Transactions-only read-only sharing"
+        },
+        "loanShareEnabled": {
+          "type": "boolean",
+          "description": "Whether the Waqas Loan-only read-only share link is active"
+        },
+        "loanShareToken": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Capability token for Waqas Loan-only read-only sharing"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "currency",
+        "ledgerTitle",
+        "shareEnabled",
+        "shareToken",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserCategory": {
+      "title": "UserCategory",
+      "description": "User-managed Income or Expense category with bounded subcategories list",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Category display name"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["income", "expense"],
+          "description": "Category type"
+        },
+        "subcategories": {
+          "type": "array",
+          "description": "Bounded array (max 50) of subcategory names"
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Display order index"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "type",
+        "subcategories",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "User-managed financial account (Cash, Mobile Wallet, Bank) with PKR opening balance",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Account display name matching paymentMethod on entries"
+        },
+        "accountType": {
+          "type": "string",
+          "enum": ["cash", "mobile_wallet", "bank", "card", "other"],
+          "description": "Account classification"
+        },
+        "openingBalance": {
+          "type": "number",
+          "description": "Opening balance in PKR for the account"
+        },
+        "sortOrder": {
+          "type": "number",
+          "description": "Display order index"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "accountType",
+        "openingBalance",
+        "sortOrder",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MonthlyConfig": {
+      "title": "MonthlyConfig",
+      "description": "Per-month opening balance and category budget targets in PKR",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "monthKey": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "description": "Month key YYYY-MM"
+        },
+        "openingBalance": {
+          "type": "number",
+          "description": "Opening balance in PKR for the month"
+        },
+        "categoryBudgets": {
+          "type": "object",
+          "description": "Map of expense category name to monthly budget amount in PKR"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "monthKey",
+        "openingBalance",
+        "categoryBudgets",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "A personal income or expense transaction entry owned by a user",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "txCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24,
+          "description": "Optional human-readable Tx ID (e.g. TX-001)"
+        },
+        "includeInShare": {
+          "type": "boolean",
+          "description": "Whether this entry is included in Transactions read-only share links"
+        },
+        "recurringRuleId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Optional parent RecurringRule ID if auto-populated"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["income", "expense", "transfer"],
+          "description": "Transaction type (income, expense, or internal account transfer)"
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive monetary amount in PKR"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Transaction category name"
+        },
+        "subcategory": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Optional/selected subcategory name"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Transaction date in YYYY-MM-DD format"
+        },
+        "monthKey": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "description": "Month key in YYYY-MM format for grouping and filtering"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Payment method or source account"
+        },
+        "transferToAccount": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Destination account name when type is transfer"
+        },
+        "attachmentId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Optional compressed receipt photo attachment document ID"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Detailed notes or description"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "type",
+        "amount",
+        "category",
+        "subcategory",
+        "date",
+        "monthKey",
+        "paymentMethod",
+        "description",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WaqasLoanEntry": {
+      "title": "WaqasLoanEntry",
+      "description": "A Waqas Loan ledger entry tracking Lent/Outflow and Repayment/Inflow amounts in PKR",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "loanCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Human-readable Loan ID (e.g. WL-001)"
+        },
+        "entryType": {
+          "type": "string",
+          "enum": ["lent", "repayment"],
+          "description": "Lent/Outflow adds to balance; Repayment/Inflow reduces balance"
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive monetary amount in PKR"
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Category or purpose of loan/repayment"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Entry date in YYYY-MM-DD format"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Payment method"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Notes or details"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "loanCode",
+        "entryType",
+        "amount",
+        "purpose",
+        "date",
+        "paymentMethod",
+        "description",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedLedger": {
+      "title": "SharedLedger",
+      "description": "Read-only share capability metadata document keyed by unguessable token (zero PII)",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "scope": {
+          "type": "string",
+          "enum": ["transactions", "loan", "combined"],
+          "description": "Permitted read-only section scope for this share token"
+        },
+        "ledgerTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Publicly shared ledger title (no PII)"
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 3,
+          "pattern": "^[A-Z]{3}$",
+          "description": "ISO 4217 currency code (PKR)"
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether read-only access via this token is currently active"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "scope",
+        "ledgerTitle",
+        "currency",
+        "enabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedLedgerEntry": {
+      "title": "SharedLedgerEntry",
+      "description": "Read-only mirrored transaction entry under a transactions/combined capability token",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "shareToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Capability token matching the parent SharedLedger ID"
+        },
+        "shareScope": {
+          "type": "string",
+          "enum": ["transactions", "combined"],
+          "description": "Scope matching parent SharedLedger; blocks transaction exposure on loan-only links"
+        },
+        "shareEnabled": {
+          "type": "boolean",
+          "description": "Flag mirroring active share status for secure list filtering"
+        },
+        "txCode": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 24,
+          "description": "Optional Tx ID"
+        },
+        "recurringRuleId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Optional parent RecurringRule ID if auto-populated"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["income", "expense"],
+          "description": "Transaction type"
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive monetary amount in PKR"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Transaction category name"
+        },
+        "subcategory": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Optional/selected subcategory name"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Transaction date in YYYY-MM-DD format"
+        },
+        "monthKey": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "description": "Month key in YYYY-MM format"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Payment method"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Detailed notes or description"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "shareToken",
+        "shareScope",
+        "shareEnabled",
+        "type",
+        "amount",
+        "category",
+        "subcategory",
+        "date",
+        "monthKey",
+        "paymentMethod",
+        "description",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedLoanEntry": {
+      "title": "SharedLoanEntry",
+      "description": "Read-only mirrored Waqas Loan entry under a loan/combined capability token",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "shareToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Capability token matching the parent SharedLedger ID"
+        },
+        "shareScope": {
+          "type": "string",
+          "enum": ["loan", "combined"],
+          "description": "Scope matching parent SharedLedger; blocks loan exposure on transactions-only links"
+        },
+        "shareEnabled": {
+          "type": "boolean",
+          "description": "Flag mirroring active share status"
+        },
+        "loanCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Loan ID"
+        },
+        "entryType": {
+          "type": "string",
+          "enum": ["lent", "repayment"],
+          "description": "Lent/Outflow or Repayment/Inflow"
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive monetary amount in PKR"
+        },
+        "purpose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Loan category or purpose"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Date YYYY-MM-DD"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Payment method"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Notes"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "shareToken",
+        "shareScope",
+        "shareEnabled",
+        "loanCode",
+        "entryType",
+        "amount",
+        "purpose",
+        "date",
+        "paymentMethod",
+        "description",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedMonthlyConfig": {
+      "title": "SharedMonthlyConfig",
+      "description": "Read-only mirrored monthly opening balance and category budgets for transactions/combined share links",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "shareToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Capability token"
+        },
+        "shareScope": {
+          "type": "string",
+          "enum": ["transactions", "combined"],
+          "description": "Scope matching parent SharedLedger"
+        },
+        "shareEnabled": {
+          "type": "boolean",
+          "description": "Active share flag"
+        },
+        "monthKey": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^[0-9]{4}-[0-9]{2}$",
+          "description": "Month key YYYY-MM"
+        },
+        "openingBalance": {
+          "type": "number",
+          "description": "Opening balance in PKR"
+        },
+        "categoryBudgets": {
+          "type": "object",
+          "description": "Map of category budgets in PKR"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "shareToken",
+        "shareScope",
+        "shareEnabled",
+        "monthKey",
+        "openingBalance",
+        "categoryBudgets",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "RecurringRule": {
+      "title": "RecurringRule",
+      "description": "User-defined daily, weekly, or monthly repeating transaction rule for auto-population and forecasting",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Short label for recurring rule"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["income", "expense"],
+          "description": "Transaction type"
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive recurring amount in PKR"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Category name"
+        },
+        "subcategory": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 40,
+          "description": "Subcategory name"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Account / payment method"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional notes applied to generated entries"
+        },
+        "frequency": {
+          "type": "string",
+          "enum": ["daily", "weekly", "monthly"],
+          "description": "Recurrence frequency"
+        },
+        "interval": {
+          "type": "integer",
+          "description": "Repeat interval (1..365)"
+        },
+        "startDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "First scheduled date YYYY-MM-DD"
+        },
+        "endDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 10,
+          "description": "Optional inclusive end date YYYY-MM-DD or empty string"
+        },
+        "forecastMonths": {
+          "type": "integer",
+          "description": "Future months horizon to populate (1..12)"
+        },
+        "includeInShare": {
+          "type": "boolean",
+          "description": "Whether generated entries appear on Transactions read-only share links"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the recurring rule is active"
+        },
+        "skippedDates": {
+          "type": "array",
+          "description": "Bounded array (max 100) of skipped YYYY-MM-DD occurrence dates"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "type",
+        "amount",
+        "category",
+        "subcategory",
+        "paymentMethod",
+        "description",
+        "frequency",
+        "interval",
+        "startDate",
+        "endDate",
+        "forecastMonths",
+        "includeInShare",
+        "active",
+        "skippedDates",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UniversityFeeEntry": {
+      "title": "UniversityFeeEntry",
+      "description": "A university fee / challan installment record owned by a user",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "challanCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Human-readable Challan / Receipt ID (e.g. UNI-001)"
+        },
+        "semester": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Semester label (e.g. Semester 5)"
+        },
+        "feeHead": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Fee head (e.g. Tuition Fee, Admission / Registration)"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["paid", "partial", "pending"],
+          "description": "Payment status"
+        },
+        "amount": {
+          "type": "number",
+          "description": "Total fee or challan amount in PKR"
+        },
+        "paidAmount": {
+          "type": "number",
+          "description": "Paid amount in PKR (0 for pending, amount for paid, 0..amount for partial)"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Challan / payment date YYYY-MM-DD"
+        },
+        "dueDate": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 10,
+          "description": "Optional due date YYYY-MM-DD or empty string"
+        },
+        "paymentMethod": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Payment method / account name"
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional challan notes"
+        },
+        "attachmentId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Optional compressed challan photo attachment ID"
+        },
+        "logAsExpense": {
+          "type": "boolean",
+          "description": "Whether paid fee should also mirror as an Education expense in Transactions"
+        },
+        "linkedEntryId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Optional linked LedgerEntry ID when logged as expense"
+        },
+        "installments": {
+          "type": "array",
+          "description": "Bounded list (max 30) of nested installment payment objects ({ id, installmentLabel, amount, date, paymentMethod, notes, attachmentId?, linkedEntryId?, logAsExpense? })"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "challanCode",
+        "semester",
+        "feeHead",
+        "status",
+        "amount",
+        "paidAmount",
+        "date",
+        "dueDate",
+        "paymentMethod",
+        "notes",
+        "logAsExpense",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UniversityFeeSettings": {
+      "title": "UniversityFeeSettings",
+      "description": "Customizable institution, program, fee target, and fee heads per user",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "institutionName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "University or institution display name"
+        },
+        "programName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Degree program display name"
+        },
+        "totalFeeTarget": {
+          "type": "number",
+          "description": "Total program or semester fee target in PKR"
+        },
+        "customFeeHeads": {
+          "type": "array",
+          "description": "Bounded list (max 40) of customizable fee head labels"
+        },
+        "defaultLogAsExpense": {
+          "type": "boolean",
+          "description": "Default state for also logging paid fees as Education expense"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "institutionName",
+        "programName",
+        "totalFeeTarget",
+        "customFeeHeads",
+        "defaultLogAsExpense",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AttachmentRecord": {
+      "title": "AttachmentRecord",
+      "description": "Compressed JPEG receipt or challan photo attachment (~100-180 KB)",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner UID"
+        },
+        "parentType": {
+          "type": "string",
+          "enum": ["entry", "universityFee"],
+          "description": "Parent record category"
+        },
+        "parentId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Associated entry or fee document ID"
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": ["image/jpeg"],
+          "description": "Compressed JPEG MIME type"
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 25,
+          "maxLength": 450000,
+          "description": "Base64-encoded compressed JPEG data URL"
+        },
+        "width": {
+          "type": "integer",
+          "description": "Image width in pixels (<= 1024)"
+        },
+        "height": {
+          "type": "integer",
+          "description": "Image height in pixels"
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "description": "Approximate decoded image byte size"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "parentType",
+        "parentId",
+        "mimeType",
+        "dataUrl",
+        "width",
+        "height",
+        "sizeBytes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private user profile and ledger configuration; strictly owner-only access"
+    },
+    "/users/{userId}/categories/{categoryId}": {
+      "schema": {
+        "$ref": "#/entities/UserCategory"
+      },
+      "description": "User's custom income and expense categories with subcategories; strictly owner-only access"
+    },
+    "/users/{userId}/accounts/{accountId}": {
+      "schema": {
+        "$ref": "#/entities/UserAccount"
+      },
+      "description": "User's financial accounts (Cash, JazzCash/EasyPaisa, Bank) with opening balances; strictly owner-only access"
+    },
+    "/users/{userId}/monthlyConfigs/{monthKey}": {
+      "schema": {
+        "$ref": "#/entities/MonthlyConfig"
+      },
+      "description": "User's per-month opening balances and category budgets; strictly owner-only access"
+    },
+    "/users/{userId}/entries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/LedgerEntry"
+      },
+      "description": "User's private income, expense, and internal transfer entries; strictly owner-only read and write"
+    },
+    "/users/{userId}/waqasLoans/{loanId}": {
+      "schema": {
+        "$ref": "#/entities/WaqasLoanEntry"
+      },
+      "description": "User's Waqas Loan ledger entries (Lent/Outflow and Repayment/Inflow); strictly owner-only access"
+    },
+    "/users/{userId}/recurringRules/{ruleId}": {
+      "schema": {
+        "$ref": "#/entities/RecurringRule"
+      },
+      "description": "User's daily, weekly, and monthly recurring transaction schedules; strictly owner-only access"
+    },
+    "/users/{userId}/universityFees/{feeId}": {
+      "schema": {
+        "$ref": "#/entities/UniversityFeeEntry"
+      },
+      "description": "User's customizable university fee / challan ledger entries; strictly owner-only access"
+    },
+    "/users/{userId}/universityFeeSettings/{configId}": {
+      "schema": {
+        "$ref": "#/entities/UniversityFeeSettings"
+      },
+      "description": "User's institution, program, target fee, and custom fee heads configuration; strictly owner-only access"
+    },
+    "/users/{userId}/attachments/{attachmentId}": {
+      "schema": {
+        "$ref": "#/entities/AttachmentRecord"
+      },
+      "description": "Compressed JPEG receipt and challan photo attachments synced per user; strictly owner-only access"
+    },
+    "/sharedLedgers/{shareToken}": {
+      "schema": {
+        "$ref": "#/entities/SharedLedger"
+      },
+      "description": "Capability-token-keyed read-only ledger metadata with scope (transactions, loan, or combined)"
+    },
+    "/sharedLedgers/{shareToken}/entries/{entryId}": {
+      "schema": {
+        "$ref": "#/entities/SharedLedgerEntry"
+      },
+      "description": "Read-only shared transaction entries scoped to transactions or combined tokens"
+    },
+    "/sharedLedgers/{shareToken}/loans/{loanId}": {
+      "schema": {
+        "$ref": "#/entities/SharedLoanEntry"
+      },
+      "description": "Read-only shared Waqas Loan entries scoped to loan or combined tokens"
+    },
+    "/sharedLedgers/{shareToken}/monthlyConfigs/{monthKey}": {
+      "schema": {
+        "$ref": "#/entities/SharedMonthlyConfig"
+      },
+      "description": "Read-only shared monthly opening balance and category budgets scoped to transactions or combined tokens"
+    }
+  }
+}

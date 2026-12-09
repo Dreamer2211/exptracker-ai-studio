@@ -1,0 +1,8 @@
+{
+  "name": "Expence Tracker",
+  "description": "Mobile-first personal income and expense tracker PWA with Firebase multi-device sync, read-only share links, and monthly Excel backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ExpTracker</string>
+    <string name="title_activity_main">ExpTracker</string>
+    <string name="package_name">com.exptracker.app</string>
+    <string name="custom_url_scheme">com.exptracker.app</string>
+    <!-- Firebase Web Client ID (Authentication -> Sign-in method -> Google -> Web SDK configuration) -->
+    <string name="google_web_client_id">932656012185-f381jpvcsiek65hpeju0rsg6qoflj8vi.apps.googleusercontent.com</string>
+</resources>

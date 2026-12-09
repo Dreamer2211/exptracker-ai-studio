@@ -1,0 +1,1155 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Primitive Helpers (Phase 3)
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Allow all standard signed-in users without blocking on email_verified claims
+    function isVerified() {
+      return isSignedIn();
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(d) {
+      return d is string && d.size() == 10 && d.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidMonthKey(monthKey) {
+      return monthKey is string && monthKey.size() == 7 && monthKey.matches('^[0-9]{4}-[0-9]{2}$');
+    }
+
+    function isValidShareToken(token) {
+      return token is string && token.size() >= 16 && token.size() <= 64 && token.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Pillar 2 - Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'currency', 'ledgerTitle',
+          'shareEnabled', 'shareToken', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'currency', 'ledgerTitle',
+          'shareEnabled', 'shareToken',
+          'txShareEnabled', 'txShareToken',
+          'loanShareEnabled', 'loanShareToken',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string
+        && data.email.size() >= 3 && data.email.size() <= 200
+        && data.currency is string
+        && data.currency.size() == 3
+        && data.currency.matches('^[A-Z]{3}$')
+        && data.ledgerTitle is string
+        && data.ledgerTitle.size() >= 1 && data.ledgerTitle.size() <= 80
+        && data.shareEnabled is bool
+        && data.shareToken is string
+        && data.shareToken.size() <= 64
+        && data.shareToken.matches('^[a-zA-Z0-9_\\-]*$')
+        && (!data.shareEnabled || data.shareToken.size() >= 16)
+        && (!('txShareEnabled' in data) || data.txShareEnabled is bool)
+        && (!('txShareToken' in data) || (
+          data.txShareToken is string
+          && data.txShareToken.size() <= 64
+          && data.txShareToken.matches('^[a-zA-Z0-9_\\-]*$')
+        ))
+        && (!('txShareEnabled' in data) || !data.txShareEnabled || ('txShareToken' in data && data.txShareToken.size() >= 16))
+        && (!('loanShareEnabled' in data) || data.loanShareEnabled is bool)
+        && (!('loanShareToken' in data) || (
+          data.loanShareToken is string
+          && data.loanShareToken.size() <= 64
+          && data.loanShareToken.matches('^[a-zA-Z0-9_\\-]*$')
+        ))
+        && (!('loanShareEnabled' in data) || !data.loanShareEnabled || ('loanShareToken' in data && data.loanShareToken.size() >= 16))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserCategory(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'type', 'subcategories', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'type', 'subcategories', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1 && data.name.size() <= 40
+        && data.type is string
+        && data.type in ['income', 'expense']
+        && data.subcategories is list
+        && data.subcategories.size() <= 50
+        && (
+          data.subcategories.size() == 0
+          || (
+            data.subcategories[0] is string
+            && data.subcategories[0].size() >= 1
+            && data.subcategories[0].size() <= 40
+          )
+        )
+        && data.sortOrder is number
+        && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserAccount(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'accountType', 'openingBalance', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'accountType', 'openingBalance', 'sortOrder', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1 && data.name.size() <= 40
+        && data.accountType is string
+        && data.accountType in ['cash', 'mobile_wallet', 'bank', 'card', 'other']
+        && data.openingBalance is number
+        && data.openingBalance >= -1000000000 && data.openingBalance <= 1000000000
+        && data.sortOrder is number
+        && data.sortOrder >= 0 && data.sortOrder <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMonthlyConfig(data, userId, monthKey) {
+      return data.keys().hasAll([
+          'ownerId', 'monthKey', 'openingBalance', 'categoryBudgets', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'monthKey', 'openingBalance', 'categoryBudgets', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && isValidMonthKey(data.monthKey)
+        && data.monthKey == monthKey
+        && data.openingBalance is number
+        && data.openingBalance >= -1000000000 && data.openingBalance <= 1000000000
+        && data.categoryBudgets is map
+        && data.categoryBudgets.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLedgerEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'type', 'amount', 'category', 'subcategory', 'date',
+          'monthKey', 'paymentMethod', 'description', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'txCode', 'includeInShare', 'recurringRuleId', 'type', 'amount', 'category',
+          'subcategory', 'date', 'monthKey', 'paymentMethod', 'transferToAccount', 'attachmentId',
+          'description', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && (!('txCode' in data) || (data.txCode is string && data.txCode.size() <= 24))
+        && (!('includeInShare' in data) || data.includeInShare is bool)
+        && (!('recurringRuleId' in data) || (
+          data.recurringRuleId is string
+          && data.recurringRuleId.size() <= 128
+          && data.recurringRuleId.matches('^[a-zA-Z0-9_\\-]*$')
+        ))
+        && data.type is string
+        && data.type in ['income', 'expense', 'transfer']
+        && data.amount is number
+        && data.amount > 0 && data.amount <= 1000000000
+        && data.category is string
+        && data.category.size() >= 1 && data.category.size() <= 40
+        && data.subcategory is string
+        && data.subcategory.size() <= 40
+        && isValidDateStr(data.date)
+        && isValidMonthKey(data.monthKey)
+        && data.date[0:7] == data.monthKey
+        && data.paymentMethod is string
+        && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 40
+        && (!('transferToAccount' in data) || (
+          data.transferToAccount is string
+          && data.transferToAccount.size() <= 40
+        ))
+        && (
+          data.type != 'transfer'
+          || (
+            'transferToAccount' in data
+            && data.transferToAccount.size() >= 1
+            && data.transferToAccount != data.paymentMethod
+          )
+        )
+        && (!('attachmentId' in data) || (
+          data.attachmentId is string
+          && data.attachmentId.size() <= 128
+          && data.attachmentId.matches('^[a-zA-Z0-9_\\-]*$')
+        ))
+        && data.description is string
+        && data.description.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRecurringRule(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'type', 'amount', 'category', 'subcategory',
+          'paymentMethod', 'description', 'frequency', 'interval', 'startDate',
+          'endDate', 'forecastMonths', 'includeInShare', 'active', 'skippedDates',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'type', 'amount', 'category', 'subcategory',
+          'paymentMethod', 'description', 'frequency', 'interval', 'startDate',
+          'endDate', 'forecastMonths', 'includeInShare', 'active', 'skippedDates',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1 && data.title.size() <= 80
+        && data.type is string
+        && data.type in ['income', 'expense']
+        && data.amount is number
+        && data.amount > 0 && data.amount <= 1000000000
+        && data.category is string
+        && data.category.size() >= 1 && data.category.size() <= 40
+        && data.subcategory is string
+        && data.subcategory.size() <= 40
+        && data.paymentMethod is string
+        && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 40
+        && data.description is string
+        && data.description.size() <= 300
+        && data.frequency is string
+        && data.frequency in ['daily', 'weekly', 'monthly']
+        && data.interval is int
+        && data.interval >= 1 && data.interval <= 365
+        && isValidDateStr(data.startDate)
+        && data.endDate is string
+        && (data.endDate.size() == 0 || isValidDateStr(data.endDate))
+        && data.forecastMonths is int
+        && data.forecastMonths >= 1 && data.forecastMonths <= 12
+        && data.includeInShare is bool
+        && data.active is bool
+        && data.skippedDates is list
+        && data.skippedDates.size() <= 100
+        && (
+          data.skippedDates.size() == 0
+          || isValidDateStr(data.skippedDates[0])
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWaqasLoanEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'loanCode', 'entryType', 'amount', 'purpose',
+          'date', 'paymentMethod', 'description', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'loanCode', 'entryType', 'amount', 'purpose',
+          'date', 'paymentMethod', 'description', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.loanCode is string
+        && data.loanCode.size() >= 1 && data.loanCode.size() <= 24
+        && data.entryType is string
+        && data.entryType in ['lent', 'repayment']
+        && data.amount is number
+        && data.amount > 0 && data.amount <= 1000000000
+        && data.purpose is string
+        && data.purpose.size() >= 1 && data.purpose.size() <= 60
+        && isValidDateStr(data.date)
+        && data.paymentMethod is string
+        && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 40
+        && data.description is string
+        && data.description.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUniversityFeeInstallment(inst) {
+      return inst is map
+        && inst.keys().hasAll([
+          'id', 'installmentLabel', 'amount', 'date', 'paymentMethod', 'notes'
+        ])
+        && inst.keys().hasOnly([
+          'id', 'installmentLabel', 'amount', 'date', 'paymentMethod', 'notes',
+          'attachmentId', 'linkedEntryId', 'logAsExpense'
+        ])
+        && isValidId(inst.id)
+        && inst.installmentLabel is string
+        && inst.installmentLabel.size() >= 1 && inst.installmentLabel.size() <= 40
+        && inst.amount is number
+        && inst.amount > 0 && inst.amount <= 1000000000
+        && isValidDateStr(inst.date)
+        && inst.paymentMethod is string
+        && inst.paymentMethod.size() >= 1 && inst.paymentMethod.size() <= 40
+        && inst.notes is string
+        && inst.notes.size() <= 300
+        && (!('attachmentId' in inst) || (
+          inst.attachmentId is string
+          && inst.attachmentId.size() <= 128
+          && inst.attachmentId.matches('^[a-zA-Z0-9_\\-]*$')
+        ))
+        && (!('linkedEntryId' in inst) || (
+          inst.linkedEntryId is string
+          && inst.linkedEntryId.size() <= 128
+          && inst.linkedEntryId.matches('^[a-zA-Z0-9_\\-]*$')
+        ))
+        && (!('logAsExpense' in inst) || inst.logAsExpense is bool);
+    }
+
+    function isValidUniversityFeeEntry(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'challanCode', 'semester', 'feeHead', 'status',
+          'amount', 'paidAmount', 'date', 'dueDate', 'paymentMethod',
+          'notes', 'logAsExpense', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'challanCode', 'semester', 'feeHead', 'status',
+          'amount', 'paidAmount', 'date', 'dueDate', 'paymentMethod',
+          'notes', 'attachmentId', 'logAsExpense', 'linkedEntryId',
+          'installments', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.challanCode is string
+        && data.challanCode.size() >= 1 && data.challanCode.size() <= 24
+        && data.semester is string
+        && data.semester.size() >= 1 && data.semester.size() <= 40
+        && data.feeHead is string
+        && data.feeHead.size() >= 1 && data.feeHead.size() <= 60
+        && data.status is string
+        && data.status in ['paid', 'partial', 'pending']
+        && data.amount is number
+        && data.amount > 0 && data.amount <= 1000000000
+        && data.paidAmount is number
+        && data.paidAmount >= 0 && data.paidAmount <= 1000000000
+        && isValidDateStr(data.date)
+        && data.dueDate is string
+        && (data.dueDate.size() == 0 || isValidDateStr(data.dueDate))
+        && data.paymentMethod is string
+        && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 40
+        && data.notes is string
+        && data.notes.size() <= 300
+        && (!('attachmentId' in data) || (
+          data.attachmentId is string
+          && data.attachmentId.size() <= 128
+          && data.attachmentId.matches('^[a-zA-Z0-9_\\-]*$')
+        ))
+        && data.logAsExpense is bool
+        && (!('linkedEntryId' in data) || (
+          data.linkedEntryId is string
+          && data.linkedEntryId.size() <= 128
+          && data.linkedEntryId.matches('^[a-zA-Z0-9_\\-]*$')
+        ))
+        && (!('installments' in data) || (
+          data.installments is list
+          && data.installments.size() <= 30
+          && (
+            data.installments.size() == 0
+            || isValidUniversityFeeInstallment(data.installments[0])
+          )
+        ))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUniversityFeeSettings(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'institutionName', 'programName', 'totalFeeTarget',
+          'customFeeHeads', 'defaultLogAsExpense', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'institutionName', 'programName', 'totalFeeTarget',
+          'customFeeHeads', 'defaultLogAsExpense', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.institutionName is string
+        && data.institutionName.size() >= 1 && data.institutionName.size() <= 120
+        && data.programName is string
+        && data.programName.size() >= 1 && data.programName.size() <= 120
+        && data.totalFeeTarget is number
+        && data.totalFeeTarget >= 0 && data.totalFeeTarget <= 1000000000
+        && data.customFeeHeads is list
+        && data.customFeeHeads.size() <= 40
+        && (
+          data.customFeeHeads.size() == 0
+          || (
+            data.customFeeHeads[0] is string
+            && data.customFeeHeads[0].size() >= 1
+            && data.customFeeHeads[0].size() <= 60
+          )
+        )
+        && data.defaultLogAsExpense is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttachmentRecord(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'parentType', 'parentId', 'mimeType', 'dataUrl',
+          'width', 'height', 'sizeBytes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'parentType', 'parentId', 'mimeType', 'dataUrl',
+          'width', 'height', 'sizeBytes', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == userId
+        && data.ownerId == request.auth.uid
+        && data.parentType is string
+        && data.parentType in ['entry', 'universityFee']
+        && isValidId(data.parentId)
+        && data.mimeType is string
+        && data.mimeType == 'image/jpeg'
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 25 && data.dataUrl.size() <= 450000
+        && data.dataUrl.matches('^data:image/jpeg;base64,[A-Za-z0-9+/=]+$')
+        && data.width is int
+        && data.width >= 1 && data.width <= 2048
+        && data.height is int
+        && data.height >= 1 && data.height <= 4096
+        && data.sizeBytes is int
+        && data.sizeBytes >= 1 && data.sizeBytes <= 450000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedLedger(data) {
+      return data.keys().hasAll([
+          'ownerId', 'ledgerTitle', 'currency', 'enabled', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'scope', 'ledgerTitle', 'currency', 'enabled', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && (!('scope' in data) || (data.scope is string && data.scope in ['transactions', 'loan', 'combined']))
+        && data.ledgerTitle is string
+        && data.ledgerTitle.size() >= 1 && data.ledgerTitle.size() <= 80
+        && data.currency is string
+        && data.currency.size() == 3
+        && data.currency.matches('^[A-Z]{3}$')
+        && data.enabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedLedgerEntry(data, shareToken) {
+      return data.keys().hasAll([
+          'ownerId', 'shareToken', 'shareEnabled', 'type', 'amount', 'category',
+          'subcategory', 'date', 'monthKey', 'paymentMethod', 'description', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'shareToken', 'shareScope', 'shareEnabled', 'txCode', 'recurringRuleId',
+          'type', 'amount', 'category', 'subcategory', 'date', 'monthKey', 'paymentMethod',
+          'description', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.shareToken is string
+        && isValidShareToken(data.shareToken)
+        && data.shareToken == shareToken
+        && (!('shareScope' in data) || (data.shareScope is string && data.shareScope in ['transactions', 'combined']))
+        && data.shareEnabled is bool
+        && (!('txCode' in data) || (data.txCode is string && data.txCode.size() <= 24))
+        && (!('recurringRuleId' in data) || (
+          data.recurringRuleId is string
+          && data.recurringRuleId.size() <= 128
+          && data.recurringRuleId.matches('^[a-zA-Z0-9_\\-]*$')
+        ))
+        && data.type is string
+        && data.type in ['income', 'expense']
+        && data.amount is number
+        && data.amount > 0 && data.amount <= 1000000000
+        && data.category is string
+        && data.category.size() >= 1 && data.category.size() <= 40
+        && data.subcategory is string
+        && data.subcategory.size() <= 40
+        && isValidDateStr(data.date)
+        && isValidMonthKey(data.monthKey)
+        && data.date[0:7] == data.monthKey
+        && data.paymentMethod is string
+        && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 40
+        && data.description is string
+        && data.description.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedLoanEntry(data, shareToken) {
+      return data.keys().hasAll([
+          'ownerId', 'shareToken', 'shareScope', 'shareEnabled', 'loanCode', 'entryType',
+          'amount', 'purpose', 'date', 'paymentMethod', 'description', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'shareToken', 'shareScope', 'shareEnabled', 'loanCode', 'entryType',
+          'amount', 'purpose', 'date', 'paymentMethod', 'description', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.shareToken is string
+        && isValidShareToken(data.shareToken)
+        && data.shareToken == shareToken
+        && data.shareScope is string
+        && data.shareScope in ['loan', 'combined']
+        && data.shareEnabled is bool
+        && data.loanCode is string
+        && data.loanCode.size() >= 1 && data.loanCode.size() <= 24
+        && data.entryType is string
+        && data.entryType in ['lent', 'repayment']
+        && data.amount is number
+        && data.amount > 0 && data.amount <= 1000000000
+        && data.purpose is string
+        && data.purpose.size() >= 1 && data.purpose.size() <= 60
+        && isValidDateStr(data.date)
+        && data.paymentMethod is string
+        && data.paymentMethod.size() >= 1 && data.paymentMethod.size() <= 40
+        && data.description is string
+        && data.description.size() <= 300
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedMonthlyConfig(data, shareToken, monthKey) {
+      return data.keys().hasAll([
+          'ownerId', 'shareToken', 'shareScope', 'shareEnabled', 'monthKey',
+          'openingBalance', 'categoryBudgets', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'shareToken', 'shareScope', 'shareEnabled', 'monthKey',
+          'openingBalance', 'categoryBudgets', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.ownerId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerId == request.auth.uid
+        && data.shareToken is string
+        && isValidShareToken(data.shareToken)
+        && data.shareToken == shareToken
+        && data.shareScope is string
+        && data.shareScope in ['transactions', 'combined']
+        && data.shareEnabled is bool
+        && isValidMonthKey(data.monthKey)
+        && data.monthKey == monthKey
+        && data.openingBalance is number
+        && data.openingBalance >= -1000000000 && data.openingBalance <= 1000000000
+        && data.categoryBudgets is map
+        && data.categoryBudgets.size() <= 60
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Rules
+    // -------------------------------------------------------------------------
+
+    // Private User Profile (Owner-Only, PII Isolated)
+    match /users/{userId} {
+      allow get: if isVerified() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update Preferences / Profile
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'currency', 'ledgerTitle', 'updatedAt'])
+          // Action: Configure Combined Read-Only Share Link
+          || incoming().diff(existing()).affectedKeys().hasOnly(['shareEnabled', 'shareToken', 'updatedAt'])
+          // Action: Configure Transactions-Only Read-Only Share Link
+          || incoming().diff(existing()).affectedKeys().hasOnly(['txShareEnabled', 'txShareToken', 'updatedAt'])
+          // Action: Configure Waqas Loan-Only Read-Only Share Link
+          || incoming().diff(existing()).affectedKeys().hasOnly(['loanShareEnabled', 'loanShareToken', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      // User-Managed Categories & Subcategories (Owner-Only)
+      match /categories/{categoryId} {
+        allow get: if isVerified() && isValidId(userId) && isValidId(categoryId) && request.auth.uid == userId;
+        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && request.auth.uid == userId
+          && isValidUserCategory(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && request.auth.uid == userId
+          && isValidUserCategory(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'type', 'subcategories', 'sortOrder', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(categoryId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // User-Managed Financial Accounts & Opening Balances (Owner-Only)
+      match /accounts/{accountId} {
+        allow get: if isVerified() && isValidId(userId) && isValidId(accountId) && request.auth.uid == userId;
+        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(accountId)
+          && request.auth.uid == userId
+          && isValidUserAccount(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(accountId)
+          && request.auth.uid == userId
+          && isValidUserAccount(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'accountType', 'openingBalance', 'sortOrder', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(accountId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Per-Month Opening Balance & Category Budgets (Owner-Only)
+      match /monthlyConfigs/{monthKey} {
+        allow get: if isVerified() && isValidId(userId) && isValidMonthKey(monthKey) && request.auth.uid == userId;
+        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && request.auth.uid == userId
+          && isValidMonthlyConfig(incoming(), userId, monthKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && request.auth.uid == userId
+          && isValidMonthlyConfig(incoming(), userId, monthKey)
+          && incoming().ownerId == existing().ownerId
+          && incoming().monthKey == existing().monthKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'openingBalance', 'categoryBudgets', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidMonthKey(monthKey)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Private Ledger Entries (Income, Expense, Transfer) (Owner-Only)
+      match /entries/{entryId} {
+        allow get: if isVerified() && isValidId(userId) && isValidId(entryId) && request.auth.uid == userId;
+        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(entryId)
+          && request.auth.uid == userId
+          && isValidLedgerEntry(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(entryId)
+          && request.auth.uid == userId
+          && isValidLedgerEntry(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'txCode', 'includeInShare', 'recurringRuleId', 'type', 'amount', 'category', 'subcategory',
+            'date', 'monthKey', 'paymentMethod', 'transferToAccount', 'attachmentId', 'description', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(entryId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Recurring Transaction Schedules (Owner-Only)
+      match /recurringRules/{ruleId} {
+        allow get: if isVerified() && isValidId(userId) && isValidId(ruleId) && request.auth.uid == userId;
+        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(ruleId)
+          && request.auth.uid == userId
+          && isValidRecurringRule(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(ruleId)
+          && request.auth.uid == userId
+          && isValidRecurringRule(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'type', 'amount', 'category', 'subcategory', 'paymentMethod', 'description',
+            'frequency', 'interval', 'startDate', 'endDate', 'forecastMonths', 'includeInShare',
+            'active', 'skippedDates', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(ruleId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Waqas Loan Ledger Entries (Owner-Only)
+      match /waqasLoans/{loanId} {
+        allow get: if isVerified() && isValidId(userId) && isValidId(loanId) && request.auth.uid == userId;
+        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(loanId)
+          && request.auth.uid == userId
+          && isValidWaqasLoanEntry(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(loanId)
+          && request.auth.uid == userId
+          && isValidWaqasLoanEntry(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'loanCode', 'entryType', 'amount', 'purpose', 'date', 'paymentMethod', 'description', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(loanId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // University Fee & Challan Ledger Entries (Owner-Only)
+      match /universityFees/{feeId} {
+        allow get: if isVerified() && isValidId(userId) && isValidId(feeId) && request.auth.uid == userId;
+        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(feeId)
+          && request.auth.uid == userId
+          && isValidUniversityFeeEntry(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(feeId)
+          && request.auth.uid == userId
+          && isValidUniversityFeeEntry(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'challanCode', 'semester', 'feeHead', 'status', 'amount', 'paidAmount',
+            'date', 'dueDate', 'paymentMethod', 'notes', 'attachmentId', 'logAsExpense',
+            'linkedEntryId', 'installments', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(feeId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Customizable University Fee Settings (Owner-Only)
+      match /universityFeeSettings/{configId} {
+        allow get: if isVerified() && isValidId(userId) && isValidId(configId) && configId == 'default' && request.auth.uid == userId;
+        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(configId)
+          && configId == 'default'
+          && request.auth.uid == userId
+          && isValidUniversityFeeSettings(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(configId)
+          && configId == 'default'
+          && request.auth.uid == userId
+          && isValidUniversityFeeSettings(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'institutionName', 'programName', 'totalFeeTarget', 'customFeeHeads',
+            'defaultLogAsExpense', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(configId)
+          && configId == 'default'
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Compressed Receipt & Challan Photo Attachments (Owner-Only)
+      match /attachments/{attachmentId} {
+        allow get: if isVerified() && isValidId(userId) && isValidId(attachmentId) && request.auth.uid == userId;
+        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerified()
+          && isValidId(userId)
+          && isValidId(attachmentId)
+          && request.auth.uid == userId
+          && isValidAttachmentRecord(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerified()
+          && isValidId(userId)
+          && isValidId(attachmentId)
+          && request.auth.uid == userId
+          && isValidAttachmentRecord(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().parentType == existing().parentType
+          && incoming().parentId == existing().parentId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'mimeType', 'dataUrl', 'width', 'height', 'sizeBytes', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidId(userId)
+          && isValidId(attachmentId)
+          && request.auth.uid == userId
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+
+    // Read-Only Capability-Token Shared Ledgers (Zero PII, Scope-Isolated)
+    match /sharedLedgers/{shareToken} {
+      allow get: if isValidShareToken(shareToken) && (
+        resource == null
+        || existing().enabled == true
+        || (isVerified() && existing().ownerId == request.auth.uid)
+      );
+      allow list: if false;
+
+      allow create: if isVerified()
+        && isValidShareToken(shareToken)
+        && incoming().ownerId == request.auth.uid
+        && isValidSharedLedger(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidShareToken(shareToken)
+        && isValidSharedLedger(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['ledgerTitle', 'currency', 'enabled', 'updatedAt']);
+
+      allow delete: if isVerified()
+        && isValidShareToken(shareToken)
+        && existing().ownerId == request.auth.uid;
+
+      // Transactions Read-Only Subcollection (Only exposed for 'transactions' or 'combined' tokens)
+      match /entries/{entryId} {
+        allow get: if isValidShareToken(shareToken) && isValidId(entryId) && (
+          resource == null
+          || (
+            existing().shareEnabled == true
+            && existing().shareToken == shareToken
+            && existing().get('shareScope', 'combined') in ['transactions', 'combined']
+          )
+          || (isVerified() && existing().ownerId == request.auth.uid)
+        );
+        allow list: if isValidShareToken(shareToken) && (
+          (
+            existing().shareEnabled == true
+            && existing().shareToken == shareToken
+            && existing().get('shareScope', 'combined') in ['transactions', 'combined']
+          )
+          || (isVerified() && existing().ownerId == request.auth.uid)
+        );
+
+        allow create: if isVerified()
+          && isValidShareToken(shareToken)
+          && isValidId(entryId)
+          && incoming().ownerId == request.auth.uid
+          && isValidSharedLedgerEntry(incoming(), shareToken)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            !exists(/databases/$(database)/documents/sharedLedgers/$(shareToken))
+            || (
+              get(/databases/$(database)/documents/sharedLedgers/$(shareToken)).data.ownerId == request.auth.uid
+              && get(/databases/$(database)/documents/sharedLedgers/$(shareToken)).data.get('scope', 'combined') in ['transactions', 'combined']
+            )
+          );
+
+        allow update: if isVerified()
+          && isValidShareToken(shareToken)
+          && isValidId(entryId)
+          && isValidSharedLedgerEntry(incoming(), shareToken)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().shareToken == existing().shareToken
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/sharedLedgers/$(shareToken)).data.ownerId == request.auth.uid
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'txCode', 'recurringRuleId', 'type', 'amount', 'category', 'subcategory', 'date', 'monthKey',
+              'paymentMethod', 'description', 'shareEnabled', 'shareScope', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['shareEnabled', 'updatedAt'])
+          );
+
+        allow delete: if isVerified()
+          && isValidShareToken(shareToken)
+          && isValidId(entryId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Waqas Loan Read-Only Subcollection (Only exposed for 'loan' or 'combined' tokens)
+      match /loans/{loanId} {
+        allow get: if isValidShareToken(shareToken) && isValidId(loanId) && (
+          resource == null
+          || (
+            existing().shareEnabled == true
+            && existing().shareToken == shareToken
+            && existing().shareScope in ['loan', 'combined']
+          )
+          || (isVerified() && existing().ownerId == request.auth.uid)
+        );
+        allow list: if isValidShareToken(shareToken) && (
+          (
+            existing().shareEnabled == true
+            && existing().shareToken == shareToken
+            && existing().shareScope in ['loan', 'combined']
+          )
+          || (isVerified() && existing().ownerId == request.auth.uid)
+        );
+
+        allow create: if isVerified()
+          && isValidShareToken(shareToken)
+          && isValidId(loanId)
+          && incoming().ownerId == request.auth.uid
+          && isValidSharedLoanEntry(incoming(), shareToken)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            !exists(/databases/$(database)/documents/sharedLedgers/$(shareToken))
+            || (
+              get(/databases/$(database)/documents/sharedLedgers/$(shareToken)).data.ownerId == request.auth.uid
+              && get(/databases/$(database)/documents/sharedLedgers/$(shareToken)).data.get('scope', 'combined') in ['loan', 'combined']
+            )
+          );
+
+        allow update: if isVerified()
+          && isValidShareToken(shareToken)
+          && isValidId(loanId)
+          && isValidSharedLoanEntry(incoming(), shareToken)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().shareToken == existing().shareToken
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/sharedLedgers/$(shareToken)).data.ownerId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'loanCode', 'entryType', 'amount', 'purpose', 'date', 'paymentMethod',
+            'description', 'shareEnabled', 'shareScope', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidShareToken(shareToken)
+          && isValidId(loanId)
+          && existing().ownerId == request.auth.uid;
+      }
+
+      // Monthly Budgets & Opening Balance Read-Only Subcollection ('transactions' or 'combined' tokens)
+      match /monthlyConfigs/{monthKey} {
+        allow get: if isValidShareToken(shareToken) && isValidMonthKey(monthKey) && (
+          resource == null
+          || (
+            existing().shareEnabled == true
+            && existing().shareToken == shareToken
+            && existing().shareScope in ['transactions', 'combined']
+          )
+          || (isVerified() && existing().ownerId == request.auth.uid)
+        );
+        allow list: if isValidShareToken(shareToken) && (
+          (
+            existing().shareEnabled == true
+            && existing().shareToken == shareToken
+            && existing().shareScope in ['transactions', 'combined']
+          )
+          || (isVerified() && existing().ownerId == request.auth.uid)
+        );
+
+        allow create: if isVerified()
+          && isValidShareToken(shareToken)
+          && isValidMonthKey(monthKey)
+          && incoming().ownerId == request.auth.uid
+          && isValidSharedMonthlyConfig(incoming(), shareToken, monthKey)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            !exists(/databases/$(database)/documents/sharedLedgers/$(shareToken))
+            || (
+              get(/databases/$(database)/documents/sharedLedgers/$(shareToken)).data.ownerId == request.auth.uid
+              && get(/databases/$(database)/documents/sharedLedgers/$(shareToken)).data.get('scope', 'combined') in ['transactions', 'combined']
+            )
+          );
+
+        allow update: if isVerified()
+          && isValidShareToken(shareToken)
+          && isValidMonthKey(monthKey)
+          && isValidSharedMonthlyConfig(incoming(), shareToken, monthKey)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().shareToken == existing().shareToken
+          && incoming().monthKey == existing().monthKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && get(/databases/$(database)/documents/sharedLedgers/$(shareToken)).data.ownerId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'openingBalance', 'categoryBudgets', 'shareEnabled', 'shareScope', 'updatedAt'
+          ]);
+
+        allow delete: if isVerified()
+          && isValidShareToken(shareToken)
+          && isValidMonthKey(monthKey)
+          && existing().ownerId == request.auth.uid;
+      }
+    }
+  }
+}

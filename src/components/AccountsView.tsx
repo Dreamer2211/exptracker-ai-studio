@@ -1,0 +1,938 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowDownLeft,
+  ArrowLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Building2,
+  Check,
+  CreditCard,
+  HandCoins,
+  Landmark,
+  Pencil,
+  Plus,
+  Search,
+  Smartphone,
+  Trash2,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { useAppPreferences } from '../contexts/AppPreferencesContext';
+import {
+  VALIDATION_LIMITS,
+  type AccountSummary,
+  type AccountType,
+  type LedgerEntry,
+  type UserAccount,
+  type UserAccountInput,
+  type WaqasLoanEntry,
+} from '../types';
+import { formatCurrency, formatDateHeading, formatMonthLabel } from '../utils/formatters';
+
+interface AccountsViewProps {
+  accounts: UserAccount[];
+  accountSummaries: AccountSummary[];
+  totalBalance: number;
+  totalOpeningBalance: number;
+  totalInflow: number;
+  totalOutflow: number;
+  entries: LedgerEntry[];
+  loans: WaqasLoanEntry[];
+  selectedMonth: string;
+  currency: string;
+  selectedAccountName: string | null;
+  onSelectAccount: (accountName: string | null) => void;
+  onAddAccount: (input: UserAccountInput) => Promise<void>;
+  onUpdateAccount: (accountId: string, input: UserAccountInput) => Promise<void>;
+  onDeleteAccount: (accountId: string) => Promise<void>;
+  onAddEntryForAccount: (accountName: string) => void;
+  onEditEntry: (entry: LedgerEntry) => void;
+  onDeleteEntry: (entry: LedgerEntry) => void;
+  onEditLoan: (loan: WaqasLoanEntry) => void;
+}
+
+const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
+  cash: 'Cash',
+  mobile_wallet: 'Mobile Wallet',
+  bank: 'Bank Account',
+  card: 'Card',
+  other: 'Other',
+};
+
+function AccountIcon({ type, className }: { type: AccountType; className?: string }) {
+  if (type === 'cash') return <Wallet className={className} />;
+  if (type === 'mobile_wallet') return <Smartphone className={className} />;
+  if (type === 'bank') return <Landmark className={className} />;
+  if (type === 'card') return <CreditCard className={className} />;
+  return <Building2 className={className} />;
+}
+
+interface CombinedAccountRow {
+  kind: 'transaction' | 'loan';
+  id: string;
+  code: string;
+  date: string;
+  monthKey: string;
+  direction: 'inflow' | 'outflow';
+  isTransfer?: boolean;
+  title: string;
+  subtitle: string;
+  amount: number;
+  rawEntry?: LedgerEntry;
+  rawLoan?: WaqasLoanEntry;
+}
+
+export const AccountsView: React.FC<AccountsViewProps> = ({
+  accounts,
+  accountSummaries,
+  totalBalance,
+  totalOpeningBalance,
+  totalInflow,
+  totalOutflow,
+  entries,
+  loans,
+  selectedMonth,
+  currency,
+  selectedAccountName,
+  onSelectAccount,
+  onAddAccount,
+  onUpdateAccount,
+  onDeleteAccount,
+  onAddEntryForAccount,
+  onEditEntry,
+  onDeleteEntry,
+  onEditLoan,
+}) => {
+  const { maskBalances } = useAppPreferences();
+  const fmt = (amount: number) => (maskBalances ? 'Rs. •••••' : formatCurrency(amount, currency));
+
+  // Add / Edit Account Form State
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingAccount, setEditingAccount] = useState<AccountSummary | null>(null);
+  const [accName, setAccName] = useState('');
+  const [accType, setAccType] = useState<AccountType>('cash');
+  const [accOpening, setAccOpening] = useState('0');
+  const [formBusy, setFormBusy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Account Ledger Filter State
+  const [ledgerScope, setLedgerScope] = useState<'all_time' | 'month'>('all_time');
+  const [directionFilter, setDirectionFilter] = useState<'all' | 'inflow' | 'outflow'>('all');
+  const [ledgerSearch, setLedgerSearch] = useState('');
+
+  const activeAccount = useMemo(() => {
+    if (!selectedAccountName) return null;
+    const key = selectedAccountName.trim().toLowerCase();
+    return accountSummaries.find((a) => a.name.trim().toLowerCase() === key) || null;
+  }, [accountSummaries, selectedAccountName]);
+
+  const activeLedgerRows = useMemo<CombinedAccountRow[]>(() => {
+    if (!activeAccount) return [];
+    const targetKey = activeAccount.name.trim().toLowerCase();
+    const rows: CombinedAccountRow[] = [];
+
+    for (const e of entries) {
+      if (ledgerScope === 'month' && e.monthKey !== selectedMonth) continue;
+
+      if (e.type === 'transfer') {
+        const fromMatch = e.paymentMethod.trim().toLowerCase() === targetKey;
+        const toMatch = (e.transferToAccount || '').trim().toLowerCase() === targetKey;
+        if (fromMatch) {
+          rows.push({
+            kind: 'transaction',
+            id: `tx-${e.id}-out`,
+            code: e.txCode || 'TX',
+            date: e.date,
+            monthKey: e.monthKey,
+            direction: 'outflow',
+            isTransfer: true,
+            title: e.description || `Transfer to ${e.transferToAccount || 'Account'}`,
+            subtitle: `Transfer → ${e.transferToAccount || 'Account'}`,
+            amount: e.amount,
+            rawEntry: e,
+          });
+        }
+        if (toMatch) {
+          rows.push({
+            kind: 'transaction',
+            id: `tx-${e.id}-in`,
+            code: e.txCode || 'TX',
+            date: e.date,
+            monthKey: e.monthKey,
+            direction: 'inflow',
+            isTransfer: true,
+            title: e.description || `Transfer from ${e.paymentMethod}`,
+            subtitle: `Transfer ← ${e.paymentMethod}`,
+            amount: e.amount,
+            rawEntry: e,
+          });
+        }
+        continue;
+      }
+
+      if (e.paymentMethod.trim().toLowerCase() !== targetKey) continue;
+      const sub = (e.subcategory || '').trim();
+      rows.push({
+        kind: 'transaction',
+        id: `tx-${e.id}`,
+        code: e.txCode || 'TX',
+        date: e.date,
+        monthKey: e.monthKey,
+        direction: e.type === 'income' ? 'inflow' : 'outflow',
+        title: e.description || e.category,
+        subtitle: sub ? `${e.category} · ${sub}` : e.category,
+        amount: e.amount,
+        rawEntry: e,
+      });
+    }
+
+    for (const l of loans) {
+      if (l.paymentMethod.trim().toLowerCase() !== targetKey) continue;
+      const mKey = l.date.slice(0, 7);
+      if (ledgerScope === 'month' && mKey !== selectedMonth) continue;
+      const isRepayment = l.entryType === 'repayment';
+      rows.push({
+        kind: 'loan',
+        id: `wl-${l.id}`,
+        code: l.loanCode || 'WL',
+        date: l.date,
+        monthKey: mKey,
+        direction: isRepayment ? 'inflow' : 'outflow',
+        title: l.description || l.purpose,
+        subtitle: `Waqas Loan · ${isRepayment ? 'Received (Income)' : 'Repaid (Outflow)'}`,
+        amount: l.amount,
+        rawLoan: l,
+      });
+    }
+
+    const q = ledgerSearch.trim().toLowerCase();
+    return rows
+      .filter((r) => {
+        if (directionFilter !== 'all' && r.direction !== directionFilter) return false;
+        if (q) {
+          const hay = `${r.code} ${r.title} ${r.subtitle} ${r.date}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date) || b.code.localeCompare(a.code));
+  }, [activeAccount, entries, loans, ledgerScope, selectedMonth, directionFilter, ledgerSearch]);
+
+  const openNewForm = () => {
+    setEditingAccount(null);
+    setAccName('');
+    setAccType('bank');
+    setAccOpening('0');
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const openEditForm = (acc: AccountSummary) => {
+    setEditingAccount(acc);
+    setAccName(acc.name);
+    setAccType(acc.accountType);
+    setAccOpening(String(acc.openingBalance));
+    setFormError(null);
+    setFormOpen(true);
+  };
+
+  const handleSaveForm = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = accName.trim().slice(0, VALIDATION_LIMITS.PAYMENT_METHOD_MAX);
+    if (!cleanName) {
+      setFormError('Please enter an account name.');
+      return;
+    }
+    const parsedOpening = Number(accOpening);
+    if (!Number.isFinite(parsedOpening)) {
+      setFormError('Please enter a valid numeric opening balance in PKR.');
+      return;
+    }
+
+    const duplicate = accounts.some(
+      (a) =>
+        a.name.trim().toLowerCase() === cleanName.toLowerCase() &&
+        a.id !== editingAccount?.id
+    );
+    if (duplicate) {
+      setFormError(`An account named "${cleanName}" already exists.`);
+      return;
+    }
+
+    setFormBusy(true);
+    setFormError(null);
+    try {
+      const nextSort =
+        accounts.reduce((max, a) => Math.max(max, a.sortOrder || 0), 0) + 1;
+
+      if (editingAccount?.id) {
+        const existingSaved = accounts.find((a) => a.id === editingAccount.id);
+        await onUpdateAccount(editingAccount.id, {
+          name: cleanName,
+          accountType: accType,
+          openingBalance: parsedOpening,
+          sortOrder: existingSaved?.sortOrder ?? 0,
+        });
+      } else {
+        await onAddAccount({
+          name: cleanName,
+          accountType: accType,
+          openingBalance: parsedOpening,
+          sortOrder: nextSort,
+        });
+      }
+      if (selectedAccountName && editingAccount && selectedAccountName === editingAccount.name) {
+        onSelectAccount(cleanName);
+      }
+      setFormOpen(false);
+      setEditingAccount(null);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to save account.');
+    } finally {
+      setFormBusy(false);
+    }
+  };
+
+  const handleDelete = async (accountId: string) => {
+    setFormBusy(true);
+    setDeleteError(null);
+    try {
+      await onDeleteAccount(accountId);
+      setConfirmDeleteId(null);
+      if (activeAccount?.id === accountId) {
+        onSelectAccount(null);
+      }
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Unable to delete account.');
+    } finally {
+      setFormBusy(false);
+    }
+  };
+
+  const accountEditorModal = formOpen && (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="account-form-title"
+      className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-slate-900/55 dark:bg-slate-950/75 backdrop-blur-sm p-0 md:p-4"
+    >
+      <div className="w-full md:max-w-md rounded-t-3xl md:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden pb-safe">
+        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+          <h3 id="account-form-title" className="font-display text-lg font-bold text-slate-900 dark:text-white">
+            {editingAccount?.id
+              ? 'Edit Account & Opening Balance'
+              : editingAccount
+                ? `Save "${editingAccount.name}" Account`
+                : 'Add Account'}
+          </h3>
+          <button
+            type="button"
+            onClick={() => setFormOpen(false)}
+            aria-label="Close account modal"
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveForm} className="p-5 space-y-4">
+          {formError && (
+            <div
+              role="alert"
+              className="rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-3.5 py-2.5 text-xs font-medium text-rose-800 dark:text-rose-200"
+            >
+              {formError}
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="acc-name" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+              Account Name
+            </label>
+            <input
+              id="acc-name"
+              type="text"
+              required
+              maxLength={VALIDATION_LIMITS.PAYMENT_METHOD_MAX}
+              value={accName}
+              onChange={(e) => setAccName(e.target.value)}
+              placeholder="e.g., Meezan Bank, JazzCash, Cash"
+              className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-sm font-medium text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <div>
+              <label htmlFor="acc-type" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                Account Type
+              </label>
+              <select
+                id="acc-type"
+                value={accType}
+                onChange={(e) => setAccType(e.target.value as AccountType)}
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-sm font-medium text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
+              >
+                <option value="cash">Cash</option>
+                <option value="mobile_wallet">Mobile Wallet (JazzCash / EasyPaisa)</option>
+                <option value="bank">Bank Account</option>
+                <option value="card">Debit / Credit Card</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="acc-opening" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                Opening Balance (PKR)
+              </label>
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-bold text-slate-400">
+                  Rs.
+                </span>
+                <input
+                  id="acc-opening"
+                  type="number"
+                  step="1"
+                  required
+                  value={accOpening}
+                  onChange={(e) => setAccOpening(e.target.value)}
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 pl-10 pr-3 font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-900 focus:border-teal-600 focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setFormOpen(false)}
+              className="min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={formBusy}
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-5 rounded-xl bg-teal-700 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-60 cursor-pointer"
+            >
+              <Check className="w-4 h-4" />
+              <span>{formBusy ? 'Saving...' : 'Save Account'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+
+  // =========================================================================
+  // ACCOUNT LEDGER DRILL-DOWN VIEW
+  // =========================================================================
+  if (activeAccount) {
+    const accountInflow =
+      activeAccount.totalIncome +
+      (activeAccount.totalTransferIn || 0) +
+      activeAccount.totalLoanInflow;
+    const accountOutflow =
+      activeAccount.totalExpense +
+      (activeAccount.totalTransferOut || 0) +
+      activeAccount.totalLoanOutflow;
+    const totalEntriesOnAccount = activeAccount.transactionCount + activeAccount.loanCount;
+
+    return (
+      <div className="space-y-5 min-w-0">
+        {accountEditorModal}
+
+        {/* Back & Account Hero */}
+        <section className="rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950 p-4 sm:p-6 text-white shadow-sm min-w-0 overflow-hidden">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4">
+            <button
+              type="button"
+              onClick={() => {
+                onSelectAccount(null);
+                setLedgerSearch('');
+                setDirectionFilter('all');
+              }}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeft className="w-4 h-4 shrink-0" />
+              <span>All Accounts</span>
+            </button>
+
+            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+              <button
+                type="button"
+                onClick={() => openEditForm(activeAccount)}
+                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-teal-200 hover:bg-white/20 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Pencil className="w-3.5 h-3.5 shrink-0" />
+                <span>Edit Opening Balance</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onAddEntryForAccount(activeAccount.name)}
+                className="min-h-[40px] max-w-full min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-500 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span className="truncate">Add Entry on {activeAccount.name}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end justify-between gap-4 min-w-0">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-xs font-medium text-teal-200/90">
+                <AccountIcon type={activeAccount.accountType} className="w-4 h-4 shrink-0" />
+                <span className="truncate">
+                  {ACCOUNT_TYPE_LABELS[activeAccount.accountType]} · {totalEntriesOnAccount}{' '}
+                  {totalEntriesOnAccount === 1 ? 'record' : 'records'}
+                </span>
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight mt-1 break-words">
+                {activeAccount.name}
+              </h2>
+            </div>
+
+            <div className="text-left sm:text-right min-w-0">
+              <span className="text-xs text-slate-300">Current Live Balance</span>
+              <p className="font-display text-2xl min-[380px]:text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums mt-0.5 break-words">
+                {maskBalances
+                  ? 'Rs. •••••'
+                  : `${activeAccount.currentBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(activeAccount.currentBalance), currency)}`}
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-5 grid grid-cols-1 min-[380px]:grid-cols-3 gap-2.5 sm:gap-3">
+            <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
+              <span className="text-xs font-medium text-slate-300 block truncate">Opening Balance</span>
+              <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+                {maskBalances
+                  ? 'Rs. •••••'
+                  : `${activeAccount.openingBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(activeAccount.openingBalance), currency)}`}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
+              <div className="flex items-center gap-1 text-xs font-medium text-emerald-300 min-w-0">
+                <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Total Inflow</span>
+              </div>
+              <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+                {fmt(accountInflow)}
+              </p>
+            </div>
+            <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
+              <div className="flex items-center gap-1 text-xs font-medium text-rose-300 min-w-0">
+                <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Total Outflow</span>
+              </div>
+              <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+                {fmt(accountOutflow)}
+              </p>
+            </div>
+          </div>
+        </section>
+
+        {/* Account Transactions List */}
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+          <div className="px-4 sm:px-6 pt-5 pb-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                {activeAccount.name} Ledger
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                Showing {activeLedgerRows.length}{' '}
+                {activeLedgerRows.length === 1 ? 'entry' : 'entries'} across transactions, transfers &amp; loans
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0">
+              <button
+                type="button"
+                onClick={() => setLedgerScope('all_time')}
+                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                  ledgerScope === 'all_time'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                All Time
+              </button>
+              <button
+                type="button"
+                onClick={() => setLedgerScope('month')}
+                className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                  ledgerScope === 'month'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                }`}
+              >
+                {formatMonthLabel(selectedMonth)}
+              </button>
+            </div>
+          </div>
+
+          <div className="px-4 sm:px-6 py-3.5 bg-slate-50/70 dark:bg-slate-950/50 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row gap-2.5">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={ledgerSearch}
+                onChange={(e) => setLedgerSearch(e.target.value)}
+                placeholder={`Search ${activeAccount.name} entries...`}
+                aria-label={`Search ${activeAccount.name} entries`}
+                className="w-full min-h-[42px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 pl-10 pr-3 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-teal-600 focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800 shrink-0">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'inflow', label: 'Inflow' },
+                  { id: 'outflow', label: 'Outflow' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setDirectionFilter(opt.id)}
+                  className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+                    directionFilter === opt.id
+                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {activeLedgerRows.length === 0 ? (
+            <div className="px-6 py-12 text-center">
+              <p className="text-sm font-bold text-slate-900 dark:text-white">
+                No entries recorded on {activeAccount.name}
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                Log an income, expense, transfer, or loan using {activeAccount.name} to track its live balance.
+              </p>
+              <button
+                type="button"
+                onClick={() => onAddEntryForAccount(activeAccount.name)}
+                className="mt-4 min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Add Entry on {activeAccount.name}</span>
+              </button>
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800">
+              {activeLedgerRows.map((row) => {
+                const isInflow = row.direction === 'inflow';
+                return (
+                  <div
+                    key={row.id}
+                    className="px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2.5 hover:bg-slate-50/70 dark:hover:bg-slate-800/40 min-w-0"
+                  >
+                    <div className="flex items-start gap-2.5 sm:gap-3 min-w-0 flex-1">
+                      <div
+                        className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${
+                          row.isTransfer
+                            ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300'
+                            : row.kind === 'loan'
+                              ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
+                              : isInflow
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300'
+                        }`}
+                      >
+                        {row.isTransfer ? (
+                          <ArrowLeftRight className="w-4 h-4" />
+                        ) : row.kind === 'loan' ? (
+                          <HandCoins className="w-4 h-4" />
+                        ) : isInflow ? (
+                          <ArrowDownLeft className="w-4 h-4" />
+                        ) : (
+                          <ArrowUpRight className="w-4 h-4" />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                          <span className="font-mono font-bold text-slate-700 dark:text-slate-300">
+                            {row.code}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>{formatDateHeading(row.date)}</span>
+                        </div>
+                        <p className="text-sm font-bold text-slate-900 dark:text-white truncate mt-0.5">
+                          {row.title}
+                        </p>
+                        <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                          {row.subtitle}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+                      <p
+                        className={`font-mono text-sm font-bold tabular-nums whitespace-nowrap ${
+                          isInflow
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-slate-900 dark:text-slate-100'
+                        }`}
+                      >
+                        {maskBalances
+                          ? 'Rs. •••••'
+                          : `${isInflow ? '+' : '-'}${formatCurrency(row.amount, currency)}`}
+                      </p>
+
+                      {row.rawEntry && (
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() => onEditEntry(row.rawEntry!)}
+                            aria-label={`Edit ${row.code}`}
+                            className="p-2 rounded-lg text-slate-400 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/60 cursor-pointer"
+                          >
+                            <Pencil className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onDeleteEntry(row.rawEntry!)}
+                            aria-label={`Delete ${row.code}`}
+                            className="p-2 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 cursor-pointer"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+
+                      {row.rawLoan && (
+                        <button
+                          type="button"
+                          onClick={() => onEditLoan(row.rawLoan!)}
+                          aria-label={`Edit ${row.code}`}
+                          className="p-2 rounded-lg text-slate-400 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/60 cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // ACCOUNTS OVERVIEW GRID
+  // =========================================================================
+  return (
+    <div className="space-y-5 min-w-0">
+      {accountEditorModal}
+
+      {/* Total Balance Across All Accounts Hero */}
+      <section className="rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950 p-4 sm:p-6 text-white shadow-sm min-w-0 overflow-hidden">
+        <div className="flex flex-wrap items-start justify-between gap-4 min-w-0">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 text-xs font-medium text-teal-200/90">
+              <Landmark className="w-4 h-4 shrink-0" />
+              <span className="truncate">Total Balance Across All Accounts</span>
+            </div>
+            <p className="font-display text-2xl min-[380px]:text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums mt-1.5 break-words">
+              {maskBalances
+                ? 'Rs. •••••'
+                : `${totalBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(totalBalance), currency)}`}
+            </p>
+            <p className="text-xs text-slate-300 mt-1">
+              Click any account card below to view its transactions and add entries directly
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={openNewForm}
+            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add Account</span>
+          </button>
+        </div>
+
+        <div className="mt-5 grid grid-cols-1 min-[380px]:grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
+            <span className="text-xs font-medium text-slate-300 block truncate">Opening Balances</span>
+            <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+              {maskBalances
+                ? 'Rs. •••••'
+                : `${totalOpeningBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(totalOpeningBalance), currency)}`}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
+            <div className="flex items-center gap-1 text-xs font-medium text-emerald-300 min-w-0">
+              <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Total Inflow</span>
+            </div>
+            <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+              {fmt(totalInflow)}
+            </p>
+          </div>
+          <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
+            <div className="flex items-center gap-1 text-xs font-medium text-rose-300 min-w-0">
+              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Total Outflow</span>
+            </div>
+            <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+              {fmt(totalOutflow)}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {deleteError && (
+        <div
+          role="alert"
+          className="rounded-2xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 px-4 py-3 text-xs font-medium text-rose-800 dark:text-rose-200"
+        >
+          {deleteError}
+        </div>
+      )}
+
+      {/* Clickable Account Cards Grid */}
+      <section aria-label="Accounts list" className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
+        {accountSummaries.map((acc) => {
+          const accInflow = acc.totalIncome + (acc.totalTransferIn || 0) + acc.totalLoanInflow;
+          const accOutflow = acc.totalExpense + (acc.totalTransferOut || 0) + acc.totalLoanOutflow;
+          const totalCount = acc.transactionCount + acc.loanCount;
+          const isConfirmingDel = acc.id && confirmDeleteId === acc.id;
+
+          return (
+            <div
+              key={acc.id || acc.name}
+              onClick={() => onSelectAccount(acc.name)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectAccount(acc.name);
+                }
+              }}
+              role="button"
+              tabIndex={0}
+              className="group text-left rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-sm hover:border-teal-600/60 hover:shadow-md transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 min-w-0 overflow-hidden"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                    <AccountIcon type={acc.accountType} className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-white truncate group-hover:text-teal-800 dark:group-hover:text-teal-400 transition-colors">
+                      {acc.name}
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                      {ACCOUNT_TYPE_LABELS[acc.accountType]} · {totalCount}{' '}
+                      {totalCount === 1 ? 'entry' : 'entries'}
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  className="flex items-center gap-1 shrink-0"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={() => openEditForm(acc)}
+                    aria-label={`Edit ${acc.name} opening balance`}
+                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/60 transition-colors cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  {acc.id &&
+                    (isConfirmingDel ? (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          disabled={formBusy}
+                          onClick={() => handleDelete(acc.id!)}
+                          className="px-2 py-1 rounded-lg bg-rose-600 text-[11px] font-semibold text-white hover:bg-rose-700 cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(acc.id!)}
+                        aria-label={`Delete ${acc.name}`}
+                        className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    ))}
+                </div>
+              </div>
+
+              <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-end justify-between gap-2 min-w-0">
+                <div className="min-w-0">
+                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                    Current Balance
+                  </span>
+                  <p
+                    className={`font-display text-2xl font-extrabold tracking-tight tabular-nums mt-0.5 truncate ${
+                      acc.currentBalance < 0
+                        ? 'text-rose-700 dark:text-rose-400'
+                        : 'text-slate-900 dark:text-white'
+                    }`}
+                  >
+                    {maskBalances
+                      ? 'Rs. •••••'
+                      : `${acc.currentBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(acc.currentBalance), currency)}`}
+                  </p>
+                </div>
+
+                <span className="text-xs font-semibold text-teal-700 dark:text-teal-400 group-hover:underline whitespace-nowrap shrink-0">
+                  View transactions →
+                </span>
+              </div>
+
+              <div className="mt-3 grid grid-cols-1 min-[400px]:grid-cols-3 gap-2 text-xs">
+                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 px-2.5 py-2 min-w-0">
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Opening</span>
+                  <span className="font-mono font-bold tabular-nums text-slate-800 dark:text-slate-200 block truncate">
+                    {fmt(acc.openingBalance)}
+                  </span>
+                </div>
+                <div className="rounded-xl bg-emerald-50/60 dark:bg-emerald-950/40 px-2.5 py-2 min-w-0">
+                  <span className="text-[11px] text-emerald-700 dark:text-emerald-400 block">Inflow</span>
+                  <span className="font-mono font-bold tabular-nums text-emerald-800 dark:text-emerald-300 block truncate">
+                    {maskBalances ? 'Rs. •••••' : `+${formatCurrency(accInflow, currency)}`}
+                  </span>
+                </div>
+                <div className="rounded-xl bg-rose-50/60 dark:bg-rose-950/40 px-2.5 py-2 min-w-0">
+                  <span className="text-[11px] text-rose-700 dark:text-rose-400 block">Outflow</span>
+                  <span className="font-mono font-bold tabular-nums text-rose-800 dark:text-rose-300 block truncate">
+                    {maskBalances ? 'Rs. •••••' : `-${formatCurrency(accOutflow, currency)}`}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </section>
+    </div>
+  );
+};
