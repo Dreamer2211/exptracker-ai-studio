@@ -6,6 +6,7 @@ import {
   addUserCategory,
   addWaqasLoan,
   buildDeterministicRecurringEntryId,
+  buildLinkedUniversityInstallmentPayloads,
   deleteAttachmentRecord,
   deleteEntry,
   deleteRecurringRule,
@@ -19,6 +20,7 @@ import {
   inferAccountType,
   isLikelyOfflineError,
   parseRecurringEntryId,
+  resolveUniversityFeeInstallments,
   saveAttachmentRecord,
   saveMonthlyConfig,
   saveUniversityFeeSettings,
@@ -444,6 +446,315 @@ export async function offlineDeleteAccount(
   const snapshot = await persistOverlayAndNotify(uid);
   void triggerAutoFlush(uid, profile);
   return snapshot;
+}
+
+export interface MergeAccountsInput {
+  sourceAccountId: string | null;
+  sourceAccountName: string;
+  sourceOpeningBalance: number;
+  targetAccountId: string | null;
+  targetName: string;
+  targetAccountType: AccountType;
+  targetOpeningBalance: number;
+  targetSortOrder: number;
+}
+
+export async function offlineMergeAccounts(
+  uid: string,
+  profile: UserProfile | null,
+  input: MergeAccountsInput
+): Promise<CachedLedgerSnapshot> {
+  const sourceName = input.sourceAccountName
+    .trim()
+    .slice(0, VALIDATION_LIMITS.PAYMENT_METHOD_MAX);
+  const targetName = input.targetName
+    .trim()
+    .slice(0, VALIDATION_LIMITS.PAYMENT_METHOD_MAX);
+
+  if (!sourceName || !targetName) {
+    throw new Error('Source and target account names are required.');
+  }
+
+  const sourceKey = sourceName.toLowerCase();
+  const snapshot = await readCachedLedgerSnapshot(uid);
+  const combinedOpening =
+    Math.round(
+      ((Number(input.targetOpeningBalance) || 0) + (Number(input.sourceOpeningBalance) || 0)) *
+        100
+    ) / 100;
+  const normalizedTargetAccount = normalizeAccountInput({
+    name: targetName,
+    accountType: input.targetAccountType,
+    openingBalance: combinedOpening,
+    sortOrder: input.targetSortOrder,
+  });
+
+  // 1. Update University Fee entries & nested installments (and collect linked expense IDs)
+  const uniFeeHandledEntryIds = new Set<string>();
+  for (const fee of snapshot.universityFees) {
+    const resolvedInstallments = resolveUniversityFeeInstallments(fee);
+    const parentMatches = fee.paymentMethod.trim().toLowerCase() === sourceKey;
+    const anyInstMatches = resolvedInstallments.some(
+      (inst) => inst.paymentMethod.trim().toLowerCase() === sourceKey
+    );
+
+    if (!parentMatches && !anyInstMatches) continue;
+
+    const nextInstallments = resolvedInstallments.map((inst) =>
+      inst.paymentMethod.trim().toLowerCase() === sourceKey
+        ? { ...inst, paymentMethod: targetName }
+        : inst
+    );
+
+    const feeInput: UniversityFeeInput = {
+      challanCode: fee.challanCode,
+      semester: fee.semester,
+      feeHead: fee.feeHead,
+      status: fee.status,
+      amount: fee.amount,
+      paidAmount: fee.paidAmount,
+      date: fee.date,
+      dueDate: fee.dueDate || '',
+      paymentMethod: parentMatches ? targetName : fee.paymentMethod,
+      notes: fee.notes || '',
+      ...(fee.attachmentId ? { attachmentId: fee.attachmentId } : {}),
+      logAsExpense: fee.logAsExpense,
+      ...(fee.linkedEntryId ? { linkedEntryId: fee.linkedEntryId } : {}),
+      installments: nextInstallments,
+    };
+
+    const normalizedFee = validateAndNormalizeUniversityFeeInput(
+      feeInput,
+      fee.challanCode || 'UF-001'
+    );
+    const linkedPayloads = buildLinkedUniversityInstallmentPayloads(normalizedFee, fee.id);
+    for (const lp of linkedPayloads) {
+      uniFeeHandledEntryIds.add(lp.linkedEntryId);
+    }
+
+    await enqueueOfflineOperation({
+      idempotencyKey: generateClientUUID(),
+      uid,
+      operation: 'UPDATE',
+      entityType: 'universityFee',
+      targetPath: `users/${uid}/universityFees/${fee.id}`,
+      recordId: fee.id,
+      payload: { ...normalizedFee },
+      timestamp: Date.now(),
+    });
+  }
+
+  // 2. Update Transactions & Transfers (deleting intra-merged self-transfers that become Target -> Target)
+  for (const entry of snapshot.entries) {
+    if (uniFeeHandledEntryIds.has(entry.id) && entry.type !== 'transfer') {
+      continue;
+    }
+
+    const fromMatches = entry.paymentMethod.trim().toLowerCase() === sourceKey;
+    const toMatches =
+      entry.type === 'transfer' &&
+      (entry.transferToAccount || '').trim().toLowerCase() === sourceKey;
+
+    if (!fromMatches && !toMatches) continue;
+
+    const nextFrom = fromMatches ? targetName : entry.paymentMethod;
+    const nextTo =
+      entry.type === 'transfer'
+        ? toMatches
+          ? targetName
+          : entry.transferToAccount || ''
+        : '';
+
+    if (
+      entry.type === 'transfer' &&
+      nextFrom.trim().toLowerCase() === nextTo.trim().toLowerCase()
+    ) {
+      const parsed = parseRecurringEntryId(entry.id);
+      const recurringRuleId = entry.recurringRuleId || parsed?.ruleId || '';
+      const occDate = entry.date || parsed?.date || '';
+      await enqueueOfflineOperation({
+        idempotencyKey: generateClientUUID(),
+        uid,
+        operation: 'DELETE',
+        entityType: 'entry',
+        targetPath: `users/${uid}/entries/${entry.id}`,
+        recordId: entry.id,
+        payload: {},
+        meta: {
+          ...(recurringRuleId ? { recurringRuleId } : {}),
+          ...(occDate ? { date: occDate } : {}),
+        },
+        timestamp: Date.now(),
+      });
+      continue;
+    }
+
+    const normalizedEntry = validateAndNormalizeEntryInput({
+      txCode: entry.txCode,
+      includeInShare: entry.includeInShare !== false,
+      recurringRuleId: entry.recurringRuleId,
+      type: entry.type,
+      amount: entry.amount,
+      category: entry.category,
+      subcategory: entry.subcategory || '',
+      date: entry.date,
+      paymentMethod: nextFrom,
+      ...(entry.type === 'transfer' ? { transferToAccount: nextTo } : {}),
+      ...(entry.attachmentId ? { attachmentId: entry.attachmentId } : {}),
+      description: entry.description || '',
+    });
+
+    await enqueueOfflineOperation({
+      idempotencyKey: generateClientUUID(),
+      uid,
+      operation: 'UPDATE',
+      entityType: 'entry',
+      targetPath: `users/${uid}/entries/${entry.id}`,
+      recordId: entry.id,
+      payload: { ...normalizedEntry },
+      timestamp: Date.now(),
+    });
+  }
+
+  // 3. Update Waqas Loan entries
+  for (const loan of snapshot.loans) {
+    if (loan.paymentMethod.trim().toLowerCase() !== sourceKey) continue;
+    const normalizedLoan = validateAndNormalizeLoanInput(
+      {
+        loanCode: loan.loanCode,
+        entryType: loan.entryType,
+        amount: loan.amount,
+        purpose: loan.purpose,
+        date: loan.date,
+        paymentMethod: targetName,
+        description: loan.description || '',
+      },
+      loan.loanCode || 'WL-001'
+    );
+
+    await enqueueOfflineOperation({
+      idempotencyKey: generateClientUUID(),
+      uid,
+      operation: 'UPDATE',
+      entityType: 'loan',
+      targetPath: `users/${uid}/waqasLoans/${loan.id}`,
+      recordId: loan.id,
+      payload: { ...normalizedLoan },
+      timestamp: Date.now(),
+    });
+  }
+
+  // 4. Update Recurring Rules (plus local mirror entries for future occurrences)
+  const today = getTodayISO();
+  for (const rule of snapshot.recurringRules) {
+    if (rule.paymentMethod.trim().toLowerCase() !== sourceKey) continue;
+    const normalizedRule = validateAndNormalizeRecurringInput({
+      title: rule.title,
+      type: rule.type,
+      amount: rule.amount,
+      category: rule.category,
+      subcategory: rule.subcategory || '',
+      paymentMethod: targetName,
+      description: rule.description || '',
+      frequency: rule.frequency,
+      interval: rule.interval,
+      startDate: rule.startDate,
+      endDate: rule.endDate || '',
+      forecastMonths: rule.forecastMonths,
+      includeInShare: rule.includeInShare !== false,
+      active: rule.active,
+    });
+
+    const localEntries: LedgerEntry[] = [];
+    if (rule.active) {
+      const desc = (normalizedRule.description || normalizedRule.title)
+        .trim()
+        .slice(0, VALIDATION_LIMITS.DESCRIPTION_MAX);
+      for (const entry of snapshot.entries) {
+        if (
+          (entry.recurringRuleId === rule.id || entry.id.startsWith(`rec_${rule.id}_`)) &&
+          entry.date >= today
+        ) {
+          localEntries.push({
+            ...entry,
+            paymentMethod: targetName,
+            description: desc,
+          });
+        }
+      }
+    }
+
+    await enqueueOfflineOperation({
+      idempotencyKey: generateClientUUID(),
+      uid,
+      operation: 'UPDATE',
+      entityType: 'recurring',
+      targetPath: `users/${uid}/recurringRules/${rule.id}`,
+      recordId: rule.id,
+      payload: {
+        ...normalizedRule,
+        skippedDates: rule.skippedDates || [],
+      },
+      meta: {
+        existingRule: rule,
+        localEntries,
+      },
+      timestamp: Date.now(),
+    });
+  }
+
+  // 5. Combine & persist Target account, and remove Source account
+  if (input.targetAccountId) {
+    await enqueueOfflineOperation({
+      idempotencyKey: generateClientUUID(),
+      uid,
+      operation: 'UPDATE',
+      entityType: 'account',
+      targetPath: `users/${uid}/accounts/${input.targetAccountId}`,
+      recordId: input.targetAccountId,
+      payload: { ...normalizedTargetAccount },
+      timestamp: Date.now(),
+    });
+    if (input.sourceAccountId && input.sourceAccountId !== input.targetAccountId) {
+      await enqueueOfflineOperation({
+        idempotencyKey: generateClientUUID(),
+        uid,
+        operation: 'DELETE',
+        entityType: 'account',
+        targetPath: `users/${uid}/accounts/${input.sourceAccountId}`,
+        recordId: input.sourceAccountId,
+        payload: {},
+        timestamp: Date.now(),
+      });
+    }
+  } else if (input.sourceAccountId) {
+    await enqueueOfflineOperation({
+      idempotencyKey: generateClientUUID(),
+      uid,
+      operation: 'UPDATE',
+      entityType: 'account',
+      targetPath: `users/${uid}/accounts/${input.sourceAccountId}`,
+      recordId: input.sourceAccountId,
+      payload: { ...normalizedTargetAccount },
+      timestamp: Date.now(),
+    });
+  } else {
+    const newAccountId = generateClientUUID();
+    await enqueueOfflineOperation({
+      idempotencyKey: generateClientUUID(),
+      uid,
+      operation: 'CREATE',
+      entityType: 'account',
+      targetPath: `users/${uid}/accounts/${newAccountId}`,
+      recordId: newAccountId,
+      payload: { ...normalizedTargetAccount },
+      timestamp: Date.now(),
+    });
+  }
+
+  const nextSnapshot = await persistOverlayAndNotify(uid);
+  void triggerAutoFlush(uid, profile);
+  return nextSnapshot;
 }
 
 function buildLocalRecurringEntries(

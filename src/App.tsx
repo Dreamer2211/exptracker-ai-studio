@@ -115,6 +115,7 @@ import {
   offlineDeleteLoan,
   offlineDeleteRecurringRule,
   offlineDeleteUniversityFee,
+  offlineMergeAccounts,
   offlineSaveAttachment,
   offlineSaveMonthlyConfig,
   offlineSaveUniversityFeeSettings,
@@ -128,6 +129,7 @@ import {
   offlineUpdateUniversityFee,
   persistCloudCollectionAndOverlay,
   subscribeSyncStatus,
+  type MergeAccountsInput,
   type SyncStatusState,
 } from './services/offlineSyncService';
 import {
@@ -213,6 +215,8 @@ export default function App() {
     toggleMaskBalances,
     tourCompleted,
     markTourCompleted,
+    quickLogTemplates,
+    saveQuickLogTemplates,
   } = useAppPreferences();
 
   const [urlShareToken, setUrlShareToken] = useState<string | null>(getInitialShareToken);
@@ -285,6 +289,7 @@ export default function App() {
     isBudgetAlertsEnabled()
   );
   const [activeBudgetToast, setActiveBudgetToast] = useState<CategoryBudgetAlert | null>(null);
+  const [actionToast, setActionToast] = useState<string | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
 
   // OTA Update State
@@ -355,6 +360,14 @@ export default function App() {
       setSyncStatus(next);
     });
   }, []);
+
+  useEffect(() => {
+    if (!actionToast) return;
+    const timer = window.setTimeout(() => {
+      setActionToast(null);
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, [actionToast]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -1763,6 +1776,46 @@ export default function App() {
     applySnapshotToState(snap);
   };
 
+  const handleMergeAccounts = async (input: MergeAccountsInput) => {
+    if (!effectiveUid) return;
+    const snap = await offlineMergeAccounts(effectiveUid, profile, input);
+    applySnapshotToState(snap);
+
+    const sourceKey = input.sourceAccountName.trim().toLowerCase();
+    const hasTemplateMatch = quickLogTemplates.some(
+      (tpl) =>
+        tpl.paymentMethod.trim().toLowerCase() === sourceKey ||
+        (tpl.transferToAccount || '').trim().toLowerCase() === sourceKey
+    );
+    if (hasTemplateMatch) {
+      const nextTemplates = quickLogTemplates.map((tpl) => ({
+        ...tpl,
+        paymentMethod:
+          tpl.paymentMethod.trim().toLowerCase() === sourceKey
+            ? input.targetName
+            : tpl.paymentMethod,
+        ...(tpl.transferToAccount
+          ? {
+              transferToAccount:
+                tpl.transferToAccount.trim().toLowerCase() === sourceKey
+                  ? input.targetName
+                  : tpl.transferToAccount,
+            }
+          : {}),
+      }));
+      saveQuickLogTemplates(nextTemplates);
+    }
+
+    if (
+      selectedAccountName &&
+      selectedAccountName.trim().toLowerCase() === sourceKey
+    ) {
+      setSelectedAccountName(input.targetName);
+    }
+
+    setActionToast(`Merged "${input.sourceAccountName}" into "${input.targetName}"`);
+  };
+
   const handleSelectAccountAndOpen = (accountName: string) => {
     setSelectedAccountName(accountName);
     setActiveTab('accounts');
@@ -2383,6 +2436,7 @@ export default function App() {
                 onSelectAccount={setSelectedAccountName}
                 onAddAccount={handleAddAccount}
                 onUpdateAccount={handleUpdateAccount}
+                onMergeAccount={handleMergeAccounts}
                 onDeleteAccount={handleDeleteAccount}
                 onAddEntryForAccount={(accountName) => handleOpenNewEntry(accountName)}
                 onEditEntry={handleOpenEditEntry}
@@ -2667,6 +2721,26 @@ export default function App() {
           className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[75] rounded-full bg-slate-900 dark:bg-slate-800 text-white px-4 py-2 text-xs font-semibold shadow-lg pointer-events-none"
         >
           Press back again to exit ExpTracker
+        </div>
+      )}
+
+      {/* Action Success Toast */}
+      {actionToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-24 lg:bottom-6 left-1/2 -translate-x-1/2 z-[75] max-w-[calc(100vw-2rem)] rounded-2xl bg-emerald-700 text-white px-4 py-2.5 text-xs font-semibold shadow-lg flex items-center gap-2 border border-emerald-600"
+        >
+          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-200" />
+          <span className="truncate">{actionToast}</span>
+          <button
+            type="button"
+            onClick={() => setActionToast(null)}
+            aria-label="Dismiss notification"
+            className="p-0.5 rounded-lg hover:bg-white/15 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 

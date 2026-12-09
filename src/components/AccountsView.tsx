@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppPreferences } from '../contexts/AppPreferencesContext';
+import type { MergeAccountsInput } from '../services/offlineSyncService';
 import {
   VALIDATION_LIMITS,
   type AccountSummary,
@@ -27,7 +28,7 @@ import {
   type UserAccountInput,
   type WaqasLoanEntry,
 } from '../types';
-import { formatCurrency, formatDateHeading, formatMonthLabel } from '../utils/formatters';
+import { formatCurrency, formatDateHeading, formatMonthLabel, formatPKR } from '../utils/formatters';
 
 interface AccountsViewProps {
   accounts: UserAccount[];
@@ -44,6 +45,7 @@ interface AccountsViewProps {
   onSelectAccount: (accountName: string | null) => void;
   onAddAccount: (input: UserAccountInput) => Promise<void>;
   onUpdateAccount: (accountId: string, input: UserAccountInput) => Promise<void>;
+  onMergeAccount: (input: MergeAccountsInput) => Promise<void>;
   onDeleteAccount: (accountId: string) => Promise<void>;
   onAddEntryForAccount: (accountName: string) => void;
   onEditEntry: (entry: LedgerEntry) => void;
@@ -97,6 +99,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   onSelectAccount,
   onAddAccount,
   onUpdateAccount,
+  onMergeAccount,
   onDeleteAccount,
   onAddEntryForAccount,
   onEditEntry,
@@ -238,6 +241,55 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     setFormOpen(true);
   };
 
+  const cleanEnteredName = accName.trim().slice(0, VALIDATION_LIMITS.PAYMENT_METHOD_MAX);
+
+  const mergeTarget = useMemo<AccountSummary | null>(() => {
+    if (!editingAccount || !cleanEnteredName) return null;
+    const enteredKey = cleanEnteredName.toLowerCase();
+    const sourceKey = editingAccount.name.trim().toLowerCase();
+
+    const fromSummaries = accountSummaries.find((a) => {
+      if (editingAccount.id && a.id) {
+        if (a.id === editingAccount.id) return false;
+      } else if (a.name.trim().toLowerCase() === sourceKey) {
+        return false;
+      }
+      return a.name.trim().toLowerCase() === enteredKey;
+    });
+    if (fromSummaries) return fromSummaries;
+
+    const fromSavedAccounts = accounts.find(
+      (a) => a.id !== editingAccount.id && a.name.trim().toLowerCase() === enteredKey
+    );
+    if (fromSavedAccounts) {
+      return {
+        id: fromSavedAccounts.id,
+        name: fromSavedAccounts.name,
+        accountType: fromSavedAccounts.accountType,
+        openingBalance: fromSavedAccounts.openingBalance,
+        currentBalance: fromSavedAccounts.openingBalance,
+        totalIncome: 0,
+        totalExpense: 0,
+        totalTransferIn: 0,
+        totalTransferOut: 0,
+        totalLoanInflow: 0,
+        totalLoanOutflow: 0,
+        transactionCount: 0,
+        loanCount: 0,
+        isSaved: true,
+      };
+    }
+
+    return null;
+  }, [editingAccount, cleanEnteredName, accountSummaries, accounts]);
+
+  const parsedSourceOpening = Number.isFinite(Number(accOpening))
+    ? Number(accOpening)
+    : editingAccount?.openingBalance || 0;
+  const targetOpeningValue = mergeTarget?.openingBalance ?? 0;
+  const combinedOpeningBalance =
+    Math.round((targetOpeningValue + parsedSourceOpening) * 100) / 100;
+
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanName = accName.trim().slice(0, VALIDATION_LIMITS.PAYMENT_METHOD_MAX);
@@ -251,14 +303,14 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       return;
     }
 
-    const duplicate = accounts.some(
-      (a) =>
-        a.name.trim().toLowerCase() === cleanName.toLowerCase() &&
-        a.id !== editingAccount?.id
-    );
-    if (duplicate) {
-      setFormError(`An account named "${cleanName}" already exists.`);
-      return;
+    if (!editingAccount) {
+      const duplicate =
+        accounts.some((a) => a.name.trim().toLowerCase() === cleanName.toLowerCase()) ||
+        accountSummaries.some((a) => a.name.trim().toLowerCase() === cleanName.toLowerCase());
+      if (duplicate) {
+        setFormError(`An account named "${cleanName}" already exists.`);
+        return;
+      }
     }
 
     setFormBusy(true);
@@ -266,6 +318,34 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     try {
       const nextSort =
         accounts.reduce((max, a) => Math.max(max, a.sortOrder || 0), 0) + 1;
+
+      if (editingAccount && mergeTarget) {
+        const targetKey = mergeTarget.name.trim().toLowerCase();
+        const savedTarget =
+          (mergeTarget.id ? accounts.find((a) => a.id === mergeTarget.id) : undefined) ||
+          accounts.find((a) => a.name.trim().toLowerCase() === targetKey);
+
+        await onMergeAccount({
+          sourceAccountId: editingAccount.id,
+          sourceAccountName: editingAccount.name,
+          sourceOpeningBalance: parsedOpening,
+          targetAccountId: savedTarget?.id || mergeTarget.id || null,
+          targetName: cleanName,
+          targetAccountType: savedTarget?.accountType || mergeTarget.accountType || accType,
+          targetOpeningBalance: savedTarget?.openingBalance ?? mergeTarget.openingBalance,
+          targetSortOrder: savedTarget?.sortOrder ?? nextSort,
+        });
+
+        if (
+          selectedAccountName &&
+          selectedAccountName.trim().toLowerCase() === editingAccount.name.trim().toLowerCase()
+        ) {
+          onSelectAccount(cleanName);
+        }
+        setFormOpen(false);
+        setEditingAccount(null);
+        return;
+      }
 
       if (editingAccount?.id) {
         const existingSaved = accounts.find((a) => a.id === editingAccount.id);
@@ -357,11 +437,41 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               required
               maxLength={VALIDATION_LIMITS.PAYMENT_METHOD_MAX}
               value={accName}
-              onChange={(e) => setAccName(e.target.value)}
+              onChange={(e) => {
+                setAccName(e.target.value);
+                if (formError) setFormError(null);
+              }}
               placeholder="e.g., Meezan Bank, JazzCash, Cash"
               className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-sm font-medium text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
             />
           </div>
+
+          {editingAccount && mergeTarget && (
+            <div
+              role="status"
+              className="rounded-2xl border border-amber-300 dark:border-amber-700/80 bg-amber-50/90 dark:bg-amber-950/40 p-3.5 space-y-2"
+            >
+              <div className="flex items-start gap-2.5">
+                <div className="w-7 h-7 rounded-xl bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0 mt-0.5">
+                  <ArrowLeftRight className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <p className="text-xs font-bold text-amber-950 dark:text-amber-100 break-words">
+                    Merge &ldquo;{editingAccount.name}&rdquo; into &ldquo;{cleanEnteredName}&rdquo;?
+                  </p>
+                  <p className="text-[11px] font-semibold text-amber-900 dark:text-amber-200 tabular-nums">
+                    Combined Opening Balance: {formatPKR(targetOpeningValue)} +{' '}
+                    {formatPKR(parsedSourceOpening)} = {formatPKR(combinedOpeningBalance)}
+                  </p>
+                  <p className="text-[11px] leading-relaxed text-amber-800 dark:text-amber-300/95">
+                    All transactions, transfers, Waqas Loan entries, University Fee entries/installments,
+                    recurring rules, and quick-log presets using &ldquo;{editingAccount.name}&rdquo; will be
+                    moved to &ldquo;{cleanEnteredName}&rdquo;, and &ldquo;{editingAccount.name}&rdquo; will be removed.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div>
@@ -414,10 +524,23 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <button
               type="submit"
               disabled={formBusy}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-5 rounded-xl bg-teal-700 text-sm font-bold text-white hover:bg-teal-800 disabled:opacity-60 cursor-pointer"
+              className={`min-h-[44px] inline-flex items-center gap-1.5 px-5 rounded-xl text-sm font-bold text-white disabled:opacity-60 cursor-pointer ${
+                editingAccount && mergeTarget
+                  ? 'bg-amber-600 hover:bg-amber-700'
+                  : 'bg-teal-700 hover:bg-teal-800'
+              }`}
             >
-              <Check className="w-4 h-4" />
-              <span>{formBusy ? 'Saving...' : 'Save Account'}</span>
+              {editingAccount && mergeTarget ? (
+                <>
+                  <ArrowLeftRight className="w-4 h-4 shrink-0" />
+                  <span>{formBusy ? 'Merging...' : `Merge into "${cleanEnteredName}"`}</span>
+                </>
+              ) : (
+                <>
+                  <Check className="w-4 h-4 shrink-0" />
+                  <span>{formBusy ? 'Saving...' : 'Save Account'}</span>
+                </>
+              )}
             </button>
           </div>
         </form>
