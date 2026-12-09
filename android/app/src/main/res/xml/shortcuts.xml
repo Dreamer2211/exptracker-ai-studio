@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="quick_expense"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_expense"
+        android:shortcutShortLabel="@string/shortcut_expense_short"
+        android:shortcutLongLabel="@string/shortcut_expense_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.exptracker.app"
+            android:targetClass="com.exptracker.app.MainActivity"
+            android:data="exptracker://quicklog?type=expense" />
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="quick_income"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_income"
+        android:shortcutShortLabel="@string/shortcut_income_short"
+        android:shortcutLongLabel="@string/shortcut_income_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.exptracker.app"
+            android:targetClass="com.exptracker.app.MainActivity"
+            android:data="exptracker://quicklog?type=income" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="quick_transfer"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_transfer"
+        android:shortcutShortLabel="@string/shortcut_transfer_short"
+        android:shortcutLongLabel="@string/shortcut_transfer_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.exptracker.app"
+            android:targetClass="com.exptracker.app.MainActivity"
+            android:data="exptracker://quicklog?type=transfer" />
+    </shortcut>
+</shortcuts>

@@ -23,7 +23,9 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useAppPreferences } from '../contexts/AppPreferencesContext';
+import { computeCategoryBudgetAlerts } from '../services/budgetAlertService';
 import type {
   AccountSummary,
   AccountType,
@@ -38,6 +40,7 @@ import {
   getCurrentMonthKey,
   shiftMonthKey,
 } from '../utils/formatters';
+import { BudgetAlertsPanel } from './BudgetAlertsPanel';
 
 interface MonthlySummaryViewProps {
   selectedMonth: string;
@@ -67,6 +70,7 @@ interface MonthlySummaryViewProps {
   onOpenBreakdownTab?: () => void;
   onSaveMonthlyConfig?: (openingBalance: number, categoryBudgets: Record<string, number>) => Promise<void>;
   onOpenLoanTab?: () => void;
+  budgetAlertsEnabled?: boolean;
 }
 
 type BudgetFilterTab = 'active' | 'budgeted' | 'over' | 'all';
@@ -119,8 +123,10 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
   onOpenBreakdownTab,
   onSaveMonthlyConfig,
   onOpenLoanTab,
+  budgetAlertsEnabled = true,
 }) => {
   const { maskBalances } = useAppPreferences();
+  const prefersReducedMotion = useReducedMotion();
   const shouldMask = !readOnly && maskBalances;
   const fmt = (amount: number) => (shouldMask ? 'Rs. •••••' : formatCurrency(amount, currency));
 
@@ -152,6 +158,8 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
   const [budgetDrafts, setBudgetDrafts] = useState<Record<string, string>>({});
   const [budgetFilter, setBudgetFilter] = useState<BudgetFilterTab>('active');
   const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+  const [hoveredMixKey, setHoveredMixKey] = useState<string | null>(null);
+  const [budgetAlertsDismissed, setBudgetAlertsDismissed] = useState(false);
 
   useEffect(() => {
     setOpeningDraft(String(openingBalance));
@@ -160,6 +168,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
   useEffect(() => {
     setEditingBudgets(false);
     setExpandedCategories({});
+    setBudgetAlertsDismissed(false);
   }, [selectedMonth]);
 
   const expenseCategories = useMemo(() => {
@@ -251,8 +260,13 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
     });
   }, [expenseCategories, savedBudgets, expenseStatsByCategory]);
 
+  const budgetAlerts = useMemo(
+    () => computeCategoryBudgetAlerts(monthEntries, monthlyConfig, selectedMonth),
+    [monthEntries, monthlyConfig, selectedMonth]
+  );
+
   const overBudgetCount = useMemo(
-    () => budgetRows.filter((r) => r.budget > 0 && r.actual > r.budget).length,
+    () => budgetRows.filter((r) => r.budget > 0 && r.actual >= r.budget).length,
     [budgetRows]
   );
 
@@ -268,7 +282,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
     if (budgetFilter === 'budgeted') {
       filtered = budgetRows.filter((r) => r.budget > 0);
     } else if (budgetFilter === 'over') {
-      filtered = budgetRows.filter((r) => r.budget > 0 && r.actual > r.budget);
+      filtered = budgetRows.filter((r) => r.budget > 0 && r.actual >= r.budget);
     } else if (budgetFilter === 'all') {
       filtered = budgetRows;
     } else {
@@ -429,11 +443,11 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
         level: 'none' as const,
       };
     }
-    if (pctUsed > 100) {
+    if (pctUsed >= 100) {
       return {
         barClass: 'bg-rose-600',
         textClass: 'text-rose-700 dark:text-rose-400',
-        statusText: `Over (${pctUsed.toFixed(0)}%)`,
+        statusText: pctUsed > 100 ? `Over (${pctUsed.toFixed(0)}%)` : 'Limit (100%)',
         level: 'over' as const,
       };
     }
@@ -503,6 +517,23 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
 
       {/* Upcoming Dues Card */}
       {!readOnly && upcomingDuesNode}
+
+      {/* Dedicated Category Budget Alerts (80% & 100% Limits) */}
+      {!readOnly && budgetAlertsEnabled && !budgetAlertsDismissed && budgetAlerts.length > 0 && (
+        <BudgetAlertsPanel
+          alerts={budgetAlerts}
+          monthKey={selectedMonth}
+          currency={currency}
+          readOnly={readOnly}
+          onSelectCategory={
+            onSelectCategory ? (cat) => onSelectCategory(cat, 'expense') : undefined
+          }
+          onEditBudgets={
+            onSaveMonthlyConfig ? () => handleStartEditBudgets() : undefined
+          }
+          onDismiss={() => setBudgetAlertsDismissed(true)}
+        />
+      )}
 
       {configError && (
         <div
@@ -1348,35 +1379,75 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
               </p>
             ) : (
               <div className="space-y-3">
-                {incomeCategoriesSummary.map((item) => (
-                  <div key={item.category} className="space-y-1.5 min-w-0">
-                    <div className="flex items-center justify-between gap-2 text-xs min-w-0">
-                      <button
-                        type="button"
-                        disabled={!onSelectCategory}
-                        onClick={() => onSelectCategory?.(item.category, 'income')}
-                        className={`min-w-0 flex-1 font-semibold text-slate-900 dark:text-white truncate text-left ${
-                          onSelectCategory ? 'hover:text-teal-700 dark:hover:text-teal-400 cursor-pointer' : ''
-                        }`}
-                      >
-                        {item.category}{' '}
-                        <span className="text-slate-400 font-normal">({item.count})</span>
-                      </button>
-                      <span className="font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400 shrink-0">
-                        {fmt(item.amount)}{' '}
-                        <span className="text-slate-400 font-normal">
-                          · {item.percent.toFixed(0)}%
+                {incomeCategoriesSummary.map((item, idx) => {
+                  const mixKey = `inc-${item.category}`;
+                  const isHovered = hoveredMixKey === mixKey;
+                  return (
+                    <div
+                      key={item.category}
+                      onMouseEnter={() => setHoveredMixKey(mixKey)}
+                      onMouseLeave={() =>
+                        setHoveredMixKey((prev) => (prev === mixKey ? null : prev))
+                      }
+                      className="relative space-y-1.5 min-w-0 rounded-xl -mx-1.5 px-1.5 py-1 transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                    >
+                      <AnimatePresence>
+                        {isHovered && (
+                          <motion.div
+                            initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.14 }}
+                            role="tooltip"
+                            className="pointer-events-none hidden sm:flex items-center gap-2 absolute right-2 -top-7 z-30 rounded-lg bg-slate-900 dark:bg-slate-800 text-white border border-slate-700/80 px-2.5 py-1 text-[11px] shadow-lg whitespace-nowrap font-mono tabular-nums"
+                          >
+                            <span className="font-sans font-semibold text-slate-200">{item.category}</span>
+                            <span className="text-slate-400">·</span>
+                            <span className="text-emerald-300 font-bold">{fmt(item.amount)}</span>
+                            <span className="text-slate-400">({item.percent.toFixed(1)}%)</span>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                      <div className="flex items-center justify-between gap-2 text-xs min-w-0">
+                        <button
+                          type="button"
+                          disabled={!onSelectCategory}
+                          onFocus={() => setHoveredMixKey(mixKey)}
+                          onBlur={() =>
+                            setHoveredMixKey((prev) => (prev === mixKey ? null : prev))
+                          }
+                          onClick={() => onSelectCategory?.(item.category, 'income')}
+                          className={`min-w-0 flex-1 font-semibold text-slate-900 dark:text-white truncate text-left ${
+                            onSelectCategory ? 'hover:text-teal-700 dark:hover:text-teal-400 cursor-pointer' : ''
+                          }`}
+                        >
+                          {item.category}{' '}
+                          <span className="text-slate-400 font-normal">({item.count})</span>
+                        </button>
+                        <span className="font-mono font-bold tabular-nums text-emerald-700 dark:text-emerald-400 shrink-0">
+                          {fmt(item.amount)}{' '}
+                          <span className="text-slate-400 font-normal">
+                            · {item.percent.toFixed(0)}%
+                          </span>
                         </span>
-                      </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                        <motion.div
+                          key={`${selectedMonth}-incbar-${item.category}`}
+                          initial={prefersReducedMotion ? false : { scaleX: 0 }}
+                          animate={{ scaleX: 1 }}
+                          transition={{
+                            duration: 0.34,
+                            delay: prefersReducedMotion ? 0 : Math.min(idx * 0.035, 0.2),
+                            ease: [0.16, 1, 0.3, 1],
+                          }}
+                          className="h-full rounded-full bg-emerald-600"
+                          style={{ width: `${Math.max(3, item.percent)}%`, originX: 0 }}
+                        />
+                      </div>
                     </div>
-                    <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-emerald-600 transition-all duration-300"
-                        style={{ width: `${Math.max(3, item.percent)}%` }}
-                      />
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </section>
@@ -1421,14 +1492,52 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
                   .filter((r) => r.actual > 0)
                   .sort((a, b) => b.actual - a.actual)
                   .slice(0, 6)
-                  .map((item) => {
+                  .map((item, idx) => {
                     const share = totalExpense > 0 ? (item.actual / totalExpense) * 100 : 0;
+                    const mixKey = `exp-${item.category}`;
+                    const isHovered = hoveredMixKey === mixKey;
                     return (
-                      <div key={item.category} className="space-y-1.5 min-w-0">
+                      <div
+                        key={item.category}
+                        onMouseEnter={() => setHoveredMixKey(mixKey)}
+                        onMouseLeave={() =>
+                          setHoveredMixKey((prev) => (prev === mixKey ? null : prev))
+                        }
+                        className="relative space-y-1.5 min-w-0 rounded-xl -mx-1.5 px-1.5 py-1 transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/40"
+                      >
+                        <AnimatePresence>
+                          {isHovered && (
+                            <motion.div
+                              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 4 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              exit={{ opacity: 0 }}
+                              transition={{ duration: 0.14 }}
+                              role="tooltip"
+                              className="pointer-events-none hidden sm:flex items-center gap-2 absolute right-2 -top-7 z-30 rounded-lg bg-slate-900 dark:bg-slate-800 text-white border border-slate-700/80 px-2.5 py-1 text-[11px] shadow-lg whitespace-nowrap font-mono tabular-nums"
+                            >
+                              <span className="font-sans font-semibold text-slate-200">{item.category}</span>
+                              <span className="text-slate-400">·</span>
+                              <span className="text-teal-300 font-bold">{fmt(item.actual)}</span>
+                              <span className="text-slate-400">({share.toFixed(1)}%)</span>
+                              {item.budget > 0 && (
+                                <>
+                                  <span className="text-slate-400">·</span>
+                                  <span className={item.actual > item.budget ? 'text-rose-300' : 'text-emerald-300'}>
+                                    {item.pctUsed.toFixed(0)}% of budget
+                                  </span>
+                                </>
+                              )}
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
                         <div className="flex items-center justify-between gap-2 text-xs min-w-0">
                           <button
                             type="button"
                             disabled={!onSelectCategory}
+                            onFocus={() => setHoveredMixKey(mixKey)}
+                            onBlur={() =>
+                              setHoveredMixKey((prev) => (prev === mixKey ? null : prev))
+                            }
                             onClick={() => onSelectCategory?.(item.category, 'expense')}
                             className={`min-w-0 flex-1 font-semibold text-slate-900 dark:text-white truncate text-left ${
                               onSelectCategory ? 'hover:text-teal-700 dark:hover:text-teal-400 cursor-pointer' : ''
@@ -1443,9 +1552,17 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
                           </span>
                         </div>
                         <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className="h-full rounded-full bg-teal-700 transition-all duration-300"
-                            style={{ width: `${Math.max(3, share)}%` }}
+                          <motion.div
+                            key={`${selectedMonth}-expbar-${item.category}`}
+                            initial={prefersReducedMotion ? false : { scaleX: 0 }}
+                            animate={{ scaleX: 1 }}
+                            transition={{
+                              duration: 0.34,
+                              delay: prefersReducedMotion ? 0 : Math.min(idx * 0.035, 0.2),
+                              ease: [0.16, 1, 0.3, 1],
+                            }}
+                            className="h-full rounded-full bg-teal-700"
+                            style={{ width: `${Math.max(3, share)}%`, originX: 0 }}
                           />
                         </div>
                       </div>

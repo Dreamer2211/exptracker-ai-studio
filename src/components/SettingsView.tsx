@@ -38,6 +38,10 @@ import {
   setBiometricLockEnabled,
   verifyBiometricIdentity,
 } from '../services/biometricService';
+import {
+  isBudgetAlertsEnabled,
+  setBudgetAlertsEnabled,
+} from '../services/budgetAlertService';
 import type { RestoreVaultResult } from '../services/ledgerService';
 import { isDueAlertsEnabled, setDueAlertsEnabled } from '../services/notificationService';
 import {
@@ -130,6 +134,7 @@ interface SettingsViewProps {
   pendingOtaUpdate?: OtaReadyUpdate | null;
   onApplyOtaUpdate?: () => Promise<void>;
   onCheckOtaUpdate?: () => Promise<{ status: string; message: string }>;
+  onBudgetAlertsChange?: (enabled: boolean) => void;
 }
 
 type AccordionSectionId =
@@ -177,6 +182,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   pendingOtaUpdate,
   onApplyOtaUpdate,
   onCheckOtaUpdate,
+  onBudgetAlertsChange,
 }) => {
   const {
     theme,
@@ -209,6 +215,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [biometricMsg, setBiometricMsg] = useState<string | null>(null);
   const [dueAlertsEnabled, setDueAlertsEnabledState] = useState<boolean>(() =>
     isDueAlertsEnabled()
+  );
+  const [budgetAlertsEnabled, setBudgetAlertsEnabledState] = useState<boolean>(() =>
+    isBudgetAlertsEnabled()
   );
 
   // OTA & Sync
@@ -317,6 +326,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const next = !dueAlertsEnabled;
     setDueAlertsEnabled(next);
     setDueAlertsEnabledState(next);
+  };
+
+  const handleToggleBudgetAlerts = () => {
+    const next = !budgetAlertsEnabled;
+    setBudgetAlertsEnabled(next);
+    setBudgetAlertsEnabledState(next);
+    onBudgetAlertsChange?.(next);
   };
 
   const handleCheckOtaClick = async () => {
@@ -877,6 +893,34 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 }`}
               >
                 {dueAlertsEnabled ? 'On' : 'Off'}
+              </button>
+            </div>
+
+            {/* Category Budget Alerts (80% & 100%) */}
+            <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <AlertTriangle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    Category Budget Alerts (80% &amp; 100%)
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Warns in-app and via Android notifications when spending exceeds 80% or 100% of a monthly limit
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={budgetAlertsEnabled}
+                onClick={handleToggleBudgetAlerts}
+                className={`min-h-[36px] px-3.5 rounded-xl text-xs font-bold shrink-0 cursor-pointer transition-colors ${
+                  budgetAlertsEnabled
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                {budgetAlertsEnabled ? 'On' : 'Off'}
               </button>
             </div>
           </div>

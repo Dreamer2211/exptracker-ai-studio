@@ -4,6 +4,8 @@ import { App as CapacitorApp } from '@capacitor/app';
 import { SocialLogin } from '@capgo/capacitor-social-login';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
+  AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -81,6 +83,13 @@ import {
   subscribeWaqasLoans,
   syncRecurringRulesHorizon,
 } from './services/ledgerService';
+import {
+  computeCategoryBudgetAlerts,
+  evaluateEntryBudgetImpact,
+  isBudgetAlertsEnabled,
+  triggerCategoryBudgetNotificationIfNeeded,
+  type CategoryBudgetAlert,
+} from './services/budgetAlertService';
 import { computeUpcomingDues, syncLocalDueNotifications } from './services/notificationService';
 import {
   clearCachedUserSnapshot,
@@ -139,6 +148,7 @@ import {
   type RecurringRule,
   type RecurringRuleInput,
   type ShareScope,
+  type TransactionType,
   type UniversityFeeEntry,
   type UniversityFeeInput,
   type UniversityFeeInstallment,
@@ -171,6 +181,30 @@ function getInitialShareToken(): string | null {
   const params = new URLSearchParams(window.location.search);
   const token = params.get('share');
   return token ? token.trim() : null;
+}
+
+function parseQuickLogTypeFromUrl(rawUrl: string): TransactionType | null {
+  if (!rawUrl) return null;
+  try {
+    const base =
+      typeof window !== 'undefined' ? window.location.origin : 'https://exptracker.app';
+    const parsed = new URL(rawUrl, base);
+    const param =
+      parsed.searchParams.get('quicklog') ||
+      (parsed.host === 'quicklog' ? parsed.searchParams.get('type') : null);
+    if (param === 'expense' || param === 'income' || param === 'transfer') {
+      return param;
+    }
+  } catch {
+    const match = /[?&](?:quicklog|type)=(expense|income|transfer)\b/i.exec(rawUrl);
+    if (match) return match[1].toLowerCase() as TransactionType;
+  }
+  return null;
+}
+
+function getInitialQuickLogType(): TransactionType | null {
+  if (typeof window === 'undefined') return null;
+  return parseQuickLogTypeFromUrl(window.location.href);
 }
 
 export default function App() {
@@ -218,6 +252,10 @@ export default function App() {
   const [moreDrawerOpen, setMoreDrawerOpen] = useState(false);
 
   const [quickLogOpen, setQuickLogOpen] = useState(false);
+  const [quickLogInitialType, setQuickLogInitialType] = useState<TransactionType>('expense');
+  const [pendingShortcutType, setPendingShortcutType] = useState<TransactionType | null>(
+    getInitialQuickLogType
+  );
   const [entryModalOpen, setEntryModalOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<LedgerEntry | null>(null);
   const [duplicateSource, setDuplicateSource] = useState<LedgerEntry | null>(null);
@@ -243,6 +281,10 @@ export default function App() {
   } | null>(null);
 
   const [dueBannerDismissed, setDueBannerDismissed] = useState(false);
+  const [budgetAlertsEnabled, setBudgetAlertsEnabledState] = useState<boolean>(() =>
+    isBudgetAlertsEnabled()
+  );
+  const [activeBudgetToast, setActiveBudgetToast] = useState<CategoryBudgetAlert | null>(null);
   const [tourOpen, setTourOpen] = useState(false);
 
   // OTA Update State
@@ -321,6 +363,61 @@ export default function App() {
     window.addEventListener('popstate', handlePopState);
     return () => window.removeEventListener('popstate', handlePopState);
   }, []);
+
+  // Listen for Android App Shortcuts (cold launch + warm appUrlOpen) & Web PWA quicklog params
+  useEffect(() => {
+    if (typeof window !== 'undefined' && window.location.search.includes('quicklog=')) {
+      const parsed = parseQuickLogTypeFromUrl(window.location.href);
+      if (parsed) setPendingShortcutType(parsed);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('quicklog');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+
+    if (!Capacitor.isNativePlatform()) return;
+    let active = true;
+    let urlOpenHandle: { remove: () => Promise<void> } | null = null;
+
+    void CapacitorApp.getLaunchUrl()
+      .then((res) => {
+        if (!active || !res?.url) return;
+        const parsed = parseQuickLogTypeFromUrl(res.url);
+        if (parsed) setPendingShortcutType(parsed);
+      })
+      .catch(() => undefined);
+
+    void CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+      if (!active || !url) return;
+      const parsed = parseQuickLogTypeFromUrl(url);
+      if (parsed) setPendingShortcutType(parsed);
+    })
+      .then((handle) => {
+        if (!active) void handle.remove();
+        else urlOpenHandle = handle;
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+      if (urlOpenHandle) void urlOpenHandle.remove();
+    };
+  }, []);
+
+  // Execute queued shortcut once user is authenticated and unlocked
+  useEffect(() => {
+    if (!pendingShortcutType || !effectiveUid || activeShareToken || biometricLocked || tourOpen) {
+      return;
+    }
+    setMoreDrawerOpen(false);
+    setEntryModalOpen(false);
+    setLoanModalOpen(false);
+    setRecurringModalOpen(false);
+    setFeeModalOpen(false);
+    setInstallmentModalOpen(false);
+    setQuickLogInitialType(pendingShortcutType);
+    setQuickLogOpen(true);
+    setPendingShortcutType(null);
+  }, [pendingShortcutType, effectiveUid, activeShareToken, biometricLocked, tourOpen]);
 
   // Auth listener with instant cached boot
   useEffect(() => {
@@ -811,6 +908,20 @@ export default function App() {
     void syncLocalDueNotifications(upcomingDues);
   }, [upcomingDues, effectiveUid, activeShareToken]);
 
+  // Deduplicated native notifications for active 80% / 100% category budget alerts
+  useEffect(() => {
+    if (!effectiveUid || activeShareToken || !budgetAlertsEnabled) return;
+    const activeMonthKey = getCurrentMonthKey();
+    const activeAlerts = computeCategoryBudgetAlerts(
+      entries,
+      monthlyConfigs[activeMonthKey],
+      activeMonthKey
+    );
+    for (const alert of activeAlerts) {
+      void triggerCategoryBudgetNotificationIfNeeded(alert);
+    }
+  }, [entries, monthlyConfigs, effectiveUid, activeShareToken, budgetAlertsEnabled]);
+
   const availableMonths = useMemo(() => {
     const set = new Set<string>([getCurrentMonthKey(), selectedMonth]);
     for (const entry of entries) {
@@ -1014,6 +1125,34 @@ export default function App() {
       const nextMonth = finalInput.date.slice(0, 7);
       if (nextMonth && nextMonth !== selectedMonth) {
         setSelectedMonth(nextMonth);
+      }
+    }
+
+    if (budgetAlertsEnabled && finalInput.type === 'expense') {
+      const targetMonthKey = finalInput.date.slice(0, 7);
+      const impact = evaluateEntryBudgetImpact({
+        entries,
+        monthlyConfig: monthlyConfigs[targetMonthKey],
+        monthKey: targetMonthKey,
+        category: finalInput.category,
+        newAmount: finalInput.amount,
+        excludeEntryId: existingId,
+      });
+      if (impact && impact.crossedThreshold) {
+        const crossedAlert: CategoryBudgetAlert = {
+          category: impact.category,
+          monthKey: impact.monthKey,
+          budget: impact.budget,
+          spent: impact.projectedSpent,
+          percentUsed: impact.projectedPct,
+          threshold: impact.crossedThreshold,
+          severity: impact.crossedThreshold === 100 ? 'exceeded' : 'warning',
+          remaining: impact.remaining,
+          overBy: impact.overBy,
+          txCount: 1,
+        };
+        setActiveBudgetToast(crossedAlert);
+        void triggerCategoryBudgetNotificationIfNeeded(crossedAlert);
       }
     }
   };
@@ -1708,6 +1847,7 @@ export default function App() {
     } else if (activeTab === 'accounts' && selectedAccountName) {
       handleOpenNewEntry(selectedAccountName);
     } else {
+      setQuickLogInitialType('expense');
       setQuickLogOpen(true);
     }
   };
@@ -2013,6 +2153,54 @@ export default function App() {
         </div>
       )}
 
+      {/* Proactive Post-Save Category Budget Alert Banner (80% & 100% Crossing) */}
+      {activeBudgetToast && (
+        <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 pt-3">
+          <div
+            role="alert"
+            className={`rounded-2xl px-4 py-2.5 shadow-sm border flex flex-wrap items-center justify-between gap-2 ${
+              activeBudgetToast.severity === 'exceeded'
+                ? 'bg-rose-600 text-white border-rose-700'
+                : 'bg-amber-500 text-slate-950 border-amber-600'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              {activeBudgetToast.severity === 'exceeded' ? (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              )}
+              <span className="text-xs font-bold truncate tabular-nums">
+                {activeBudgetToast.severity === 'exceeded'
+                  ? `Budget Limit Exceeded: ${activeBudgetToast.category} reached ${activeBudgetToast.percentUsed.toFixed(0)}% (Rs. ${activeBudgetToast.spent.toLocaleString('en-PK')} / Rs. ${activeBudgetToast.budget.toLocaleString('en-PK')})`
+                  : `80% Budget Alert: ${activeBudgetToast.category} reached ${activeBudgetToast.percentUsed.toFixed(0)}% of monthly limit`}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedMonth(activeBudgetToast.monthKey);
+                  setActiveTab('summary');
+                  setActiveBudgetToast(null);
+                }}
+                className="min-h-[30px] rounded-xl bg-white/95 text-slate-900 px-3 py-1 text-xs font-bold hover:bg-white cursor-pointer"
+              >
+                Review Budgets
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveBudgetToast(null)}
+                aria-label="Dismiss budget alert banner"
+                className="p-1 rounded-lg hover:bg-black/15 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Pull-to-refresh Indicator */}
       {(pullDistance > 12 || pullRefreshing) && (
         <div
@@ -2085,6 +2273,7 @@ export default function App() {
                   onOpenBreakdownTab={() => setActiveTab('breakdown')}
                   onSaveMonthlyConfig={handleSaveMonthlyConfig}
                   onOpenLoanTab={() => setActiveTab('loan')}
+                  budgetAlertsEnabled={budgetAlertsEnabled}
                 />
 
                 {/* Quick Actions Strip */}
@@ -2239,8 +2428,14 @@ export default function App() {
                   selectedMonth={selectedMonth}
                   monthlyConfig={currentMonthConfig}
                   currency={currency}
+                  recurringRules={recurringRules}
+                  universityFees={universityFees}
+                  totalWalletBalance={accountLedger.totalBalance}
                   onSelectMonth={setSelectedMonth}
                   onSelectCategory={handleSelectCategoryAndOpen}
+                  onOpenUniversityFee={() => setActiveTab('unifee')}
+                  onOpenRecurring={() => setActiveTab('recurring')}
+                  budgetAlertsEnabled={budgetAlertsEnabled}
                 />
               </div>
             )}
@@ -2296,6 +2491,7 @@ export default function App() {
                   pendingOtaUpdate={readyOtaUpdate}
                   onApplyOtaUpdate={handleApplyOtaUpdate}
                   onCheckOtaUpdate={handleCheckOtaManual}
+                  onBudgetAlertsChange={setBudgetAlertsEnabledState}
                 />
               </div>
             )}
@@ -2477,10 +2673,14 @@ export default function App() {
       {/* Modals & Overlays */}
       <QuickLogSheet
         isOpen={quickLogOpen}
+        initialType={quickLogInitialType}
         defaultMonthKey={selectedMonth}
         accountNames={accountNames}
         categories={categories}
         suggestedTxCode={suggestedTxCode}
+        entries={entries}
+        monthlyConfigs={monthlyConfigs}
+        budgetAlertsEnabled={budgetAlertsEnabled}
         onClose={() => setQuickLogOpen(false)}
         onOpenFullForm={() => {
           setQuickLogOpen(false);
@@ -2499,6 +2699,9 @@ export default function App() {
         accountNames={accountNames}
         categories={categories}
         attachments={attachments}
+        entries={entries}
+        monthlyConfigs={monthlyConfigs}
+        budgetAlertsEnabled={budgetAlertsEnabled}
         onClose={() => {
           setEntryModalOpen(false);
           setDuplicateSource(null);

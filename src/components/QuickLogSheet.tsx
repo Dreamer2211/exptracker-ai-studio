@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
@@ -12,24 +14,31 @@ import {
   Zap,
 } from 'lucide-react';
 import { useAppPreferences } from '../contexts/AppPreferencesContext';
+import { evaluateEntryBudgetImpact } from '../services/budgetAlertService';
 import {
   DEFAULT_CATEGORIES,
   PAYMENT_METHODS,
   VALIDATION_LIMITS,
   type EntryInput,
+  type LedgerEntry,
+  type MonthlyConfig,
   type QuickLogTemplate,
   type TransactionType,
   type UserCategory,
 } from '../types';
-import { getTodayISO } from '../utils/formatters';
+import { formatCurrency, getTodayISO } from '../utils/formatters';
 import { compressImageToJpeg, type CompressedImageResult } from '../utils/imageCompression';
 
 interface QuickLogSheetProps {
   isOpen: boolean;
+  initialType?: TransactionType;
   defaultMonthKey: string;
   accountNames: string[];
   categories: UserCategory[];
   suggestedTxCode: string;
+  entries?: LedgerEntry[];
+  monthlyConfigs?: Record<string, MonthlyConfig>;
+  budgetAlertsEnabled?: boolean;
   onClose: () => void;
   onOpenFullForm: () => void;
   onSave: (input: EntryInput, newPhoto?: CompressedImageResult | null) => Promise<void>;
@@ -37,10 +46,14 @@ interface QuickLogSheetProps {
 
 export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
   isOpen,
+  initialType = 'expense',
   defaultMonthKey,
   accountNames,
   categories,
   suggestedTxCode,
+  entries = [],
+  monthlyConfigs = {},
+  budgetAlertsEnabled = true,
   onClose,
   onOpenFullForm,
   onSave,
@@ -93,15 +106,32 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
 
   useEffect(() => {
     if (!isOpen) return;
-    setType('expense');
+    const targetType: TransactionType =
+      initialType === 'income' || initialType === 'transfer' ? initialType : 'expense';
+    const defaultFrom = methodOptions[0] || 'Cash';
+    const altTo =
+      methodOptions.find((m) => m.toLowerCase() !== defaultFrom.toLowerCase()) ||
+      methodOptions[1] ||
+      methodOptions[0] ||
+      'JazzCash / EasyPaisa';
+
+    setType(targetType);
     setAmountStr('');
-    const firstExp = (categories.length > 0 ? categories : DEFAULT_CATEGORIES).find(
-      (c) => c.type === 'expense'
-    );
-    setCategory(firstExp?.name || 'University Travel');
-    setSubcategory(firstExp?.subcategories?.[0] || '');
-    setPaymentMethod(methodOptions[0] || 'Cash');
-    setTransferToAccount(methodOptions[1] || methodOptions[0] || 'JazzCash / EasyPaisa');
+    setPaymentMethod(defaultFrom);
+    setTransferToAccount(altTo);
+
+    if (targetType === 'transfer') {
+      setCategory('Transfer');
+      setSubcategory('');
+    } else {
+      const sourceCats = categories.length > 0 ? categories : DEFAULT_CATEGORIES;
+      const firstMatch = sourceCats.find((c) => c.type === targetType);
+      setCategory(
+        firstMatch?.name || (targetType === 'income' ? 'Pocket Money' : 'University Travel')
+      );
+      setSubcategory(firstMatch?.subcategories?.[0] || '');
+    }
+
     setDescription('');
     const today = getTodayISO();
     setDate(today.startsWith(defaultMonthKey) ? today : `${defaultMonthKey}-01`);
@@ -109,7 +139,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     setErrorMsg(null);
     setSubmitting(false);
     setTimeout(() => amountInputRef.current?.focus(), 60);
-  }, [isOpen, defaultMonthKey, categories, methodOptions]);
+  }, [isOpen, initialType, defaultMonthKey, categories, methodOptions]);
 
   if (!isOpen) return null;
 
@@ -152,6 +182,21 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     setCategory(list[0]?.name || 'Other');
     setSubcategory(list[0]?.subcategories?.[0] || '');
   };
+
+  const parsedAmount = Number(amountStr);
+  const targetMonthKey =
+    VALIDATION_LIMITS.DATE_PATTERN.test(date) ? date.slice(0, 7) : defaultMonthKey;
+  const liveBudgetImpact = useMemo(() => {
+    if (!budgetAlertsEnabled || type !== 'expense') return null;
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return null;
+    return evaluateEntryBudgetImpact({
+      entries,
+      monthlyConfig: monthlyConfigs[targetMonthKey],
+      monthKey: targetMonthKey,
+      category,
+      newAmount: parsedAmount,
+    });
+  }, [budgetAlertsEnabled, type, parsedAmount, entries, monthlyConfigs, targetMonthKey, category]);
 
   const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -343,6 +388,29 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
             />
           </div>
 
+          {liveBudgetImpact && (liveBudgetImpact.severity === 'exceeded' || liveBudgetImpact.severity === 'warning') && (
+            <div
+              role="status"
+              className={`rounded-xl border px-3 py-2 flex items-start gap-2 text-xs ${
+                liveBudgetImpact.severity === 'exceeded'
+                  ? 'border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200'
+                  : 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
+              }`}
+            >
+              {liveBudgetImpact.severity === 'exceeded' ? (
+                <AlertCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              )}
+              <span className="tabular-nums">
+                {liveBudgetImpact.severity === 'exceeded' ? '100%+ Limit: ' : '80%+ Limit: '}
+                <strong>{liveBudgetImpact.category}</strong> reaches{' '}
+                <strong className="font-mono">{liveBudgetImpact.projectedPct.toFixed(0)}%</strong> of{' '}
+                {formatCurrency(liveBudgetImpact.budget)}.
+              </span>
+            </div>
+          )}
+
           {type === 'transfer' ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -461,14 +529,18 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
               type="button"
               disabled={compressing}
               onClick={() => photoInputRef.current?.click()}
-              className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
-              {compressing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Camera className="w-4 h-4 text-teal-600" />}
+              {compressing ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Camera className="w-4 h-4 text-teal-600" />
+              )}
               <span>{pendingPhoto ? 'Receipt Attached' : 'Receipt Photo'}</span>
             </button>
 
             {pendingPhoto && (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <img
                   src={pendingPhoto.dataUrl}
                   alt="Attached receipt"

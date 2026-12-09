@@ -55,6 +55,29 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: '+ Expense',
+              short_name: '+ Expense',
+              description: 'Quick log a new expense',
+              url: '/?quicklog=expense',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: '+ Income',
+              short_name: '+ Income',
+              description: 'Quick log new income',
+              url: '/?quicklog=income',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+            {
+              name: '+ Transfer',
+              short_name: '+ Transfer',
+              description: 'Quick log a wallet transfer',
+              url: '/?quicklog=transfer',
+              icons: [{ src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' }],
+            },
+          ],
         },
         workbox: {
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,

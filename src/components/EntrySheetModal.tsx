@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
+  AlertTriangle,
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
@@ -13,6 +15,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { evaluateEntryBudgetImpact } from '../services/budgetAlertService';
 import {
   DEFAULT_CATEGORIES,
   PAYMENT_METHODS,
@@ -20,12 +23,13 @@ import {
   type AttachmentRecord,
   type EntryInput,
   type LedgerEntry,
+  type MonthlyConfig,
   type RecurringFrequency,
   type RecurringRuleInput,
   type TransactionType,
   type UserCategory,
 } from '../types';
-import { getTodayISO } from '../utils/formatters';
+import { formatCurrency, getTodayISO } from '../utils/formatters';
 import { compressImageToJpeg, type CompressedImageResult } from '../utils/imageCompression';
 
 interface EntrySheetModalProps {
@@ -38,6 +42,9 @@ interface EntrySheetModalProps {
   accountNames?: string[];
   categories: UserCategory[];
   attachments?: Record<string, AttachmentRecord>;
+  entries?: LedgerEntry[];
+  monthlyConfigs?: Record<string, MonthlyConfig>;
+  budgetAlertsEnabled?: boolean;
   onClose: () => void;
   onOpenSettings?: () => void;
   onSave: (
@@ -60,6 +67,9 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
   accountNames,
   categories,
   attachments = {},
+  entries = [],
+  monthlyConfigs = {},
+  budgetAlertsEnabled = true,
   onClose,
   onOpenSettings,
   onSave,
@@ -264,6 +274,35 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
     existingAttachmentId && attachments[existingAttachmentId]
       ? attachments[existingAttachmentId]
       : null;
+
+  const resolvedExpenseCategory =
+    type === 'expense'
+      ? (category === '__custom__' ? customCategory : category).trim()
+      : '';
+  const targetBudgetMonthKey =
+    VALIDATION_LIMITS.DATE_PATTERN.test(date) ? date.slice(0, 7) : defaultMonthKey;
+  const parsedTypedAmount = Number(amountStr);
+  const liveBudgetImpact = useMemo(() => {
+    if (!budgetAlertsEnabled || type !== 'expense') return null;
+    if (!Number.isFinite(parsedTypedAmount) || parsedTypedAmount <= 0) return null;
+    return evaluateEntryBudgetImpact({
+      entries,
+      monthlyConfig: monthlyConfigs[targetBudgetMonthKey],
+      monthKey: targetBudgetMonthKey,
+      category: resolvedExpenseCategory,
+      newAmount: parsedTypedAmount,
+      excludeEntryId: editingEntry?.id,
+    });
+  }, [
+    budgetAlertsEnabled,
+    type,
+    parsedTypedAmount,
+    entries,
+    monthlyConfigs,
+    targetBudgetMonthKey,
+    resolvedExpenseCategory,
+    editingEntry?.id,
+  ]);
 
   const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -601,6 +640,43 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
             </div>
           </div>
 
+          {/* Live Category Budget Alert Warning */}
+          {liveBudgetImpact && (liveBudgetImpact.severity === 'exceeded' || liveBudgetImpact.severity === 'warning') && (
+            <div
+              role="status"
+              className={`rounded-2xl border px-3.5 py-2.5 flex items-start gap-2.5 text-xs ${
+                liveBudgetImpact.severity === 'exceeded'
+                  ? 'border-rose-200 dark:border-rose-800 bg-rose-50/80 dark:bg-rose-950/40 text-rose-900 dark:text-rose-200'
+                  : 'border-amber-200 dark:border-amber-800 bg-amber-50/80 dark:bg-amber-950/40 text-amber-900 dark:text-amber-200'
+              }`}
+            >
+              {liveBudgetImpact.severity === 'exceeded' ? (
+                <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              )}
+              <div className="min-w-0">
+                <p className="font-bold">
+                  {liveBudgetImpact.severity === 'exceeded'
+                    ? `100%+ Budget Limit Reached · ${liveBudgetImpact.category}`
+                    : `80%+ Budget Warning · ${liveBudgetImpact.category}`}
+                </p>
+                <p className="mt-0.5 tabular-nums">
+                  Brings monthly spend to{' '}
+                  <span className="font-mono font-bold">
+                    {formatCurrency(liveBudgetImpact.projectedSpent)}
+                  </span>{' '}
+                  ({liveBudgetImpact.projectedPct.toFixed(0)}% of{' '}
+                  {formatCurrency(liveBudgetImpact.budget)} limit
+                  {liveBudgetImpact.overBy > 0
+                    ? ` · Over by ${formatCurrency(liveBudgetImpact.overBy)}`
+                    : ` · ${formatCurrency(liveBudgetImpact.remaining)} left`}
+                  ).
+                </p>
+              </div>
+            </div>
+          )}
+
           {type === 'transfer' ? (
             <div className="rounded-2xl border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/50 dark:bg-sky-950/20 p-3.5 space-y-3">
               <div className="flex items-center gap-2 text-xs font-bold text-sky-900 dark:text-sky-300">
@@ -830,12 +906,17 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
 
           {/* Compressed Receipt Photo Attachment */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <FileImage className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                <span className="text-xs font-bold text-slate-900 dark:text-white">
-                  Receipt Photo <span className="font-normal text-slate-400">(optional)</span>
-                </span>
+                <div>
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    Receipt Photo <span className="font-normal text-slate-400">(optional)</span>
+                  </span>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Compressed locally &amp; saved offline with your transaction
+                  </p>
+                </div>
               </div>
               <input
                 ref={fileInputRef}
@@ -848,7 +929,7 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
                 type="button"
                 disabled={compressing}
                 onClick={() => fileInputRef.current?.click()}
-                className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:border-teal-600 flex items-center gap-1.5 cursor-pointer"
+                className="min-h-[38px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:border-teal-600 disabled:opacity-60 flex items-center gap-1.5 cursor-pointer"
               >
                 {compressing ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
