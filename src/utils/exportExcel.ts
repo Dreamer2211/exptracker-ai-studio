@@ -1,6 +1,9 @@
 import ExcelJS from 'exceljs';
 import {
   computeWaqasLoanLedger,
+  extractCustomTransferNote,
+  formatTransferDescription,
+  formatTransferRouteLabel,
   normalizeUniversityFeeRecord,
   resolveUniversityFeeInstallments,
 } from '../services/ledgerService';
@@ -273,8 +276,12 @@ function buildExportTransactions(monthEntries: LedgerEntry[]): {
         account: entry.paymentMethod,
         amount: entry.amount,
         toAccount: targetAcc,
-        note: cleanNote || (targetAcc ? `Transfer to ${targetAcc}` : 'Transfer'),
-        tagProject: '',
+        note: formatTransferDescription(
+          entry.paymentMethod,
+          targetAcc || 'Account',
+          extractCustomTransferNote(cleanNote)
+        ),
+        tagProject: sub || formatTransferRouteLabel(entry.paymentMethod, targetAcc),
         packageValidity: '',
         packageExpires: '',
       });
@@ -1562,28 +1569,19 @@ export async function downloadImportTemplateExcel(): Promise<void> {
         description: 'Monthly data bundle [Validity: 30d]',
       },
       {
-        id: 'tpl-4-out',
+        id: 'tpl-4',
         ownerId: 'tpl',
-        type: 'expense',
+        txCode: 'TX-004',
+        includeInShare: false,
+        type: 'transfer',
         amount: 500,
         category: 'Transfer',
-        subcategory: 'To Upaisa',
+        subcategory: 'Wallet → Upaisa',
         date: `${todayMonth}-04`,
         monthKey: todayMonth,
         paymentMethod: 'Wallet',
-        description: 'Savings transfer (Transfer → Upaisa)',
-      },
-      {
-        id: 'tpl-4-in',
-        ownerId: 'tpl',
-        type: 'income',
-        amount: 500,
-        category: 'Transfer',
-        subcategory: 'From Wallet',
-        date: `${todayMonth}-04`,
-        monthKey: todayMonth,
-        paymentMethod: 'Upaisa',
-        description: 'Savings transfer (Transfer ← Wallet)',
+        transferToAccount: 'Upaisa',
+        description: 'Transferred from Wallet to Upaisa · Savings transfer',
       },
     ],
     loans: [

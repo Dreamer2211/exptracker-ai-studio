@@ -243,7 +243,10 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
           type,
           amount: parsedAmount,
           category: type === 'transfer' ? 'Transfer' : category.trim(),
-          subcategory: type === 'transfer' ? '' : subcategory.trim(),
+          subcategory:
+            type === 'transfer'
+              ? `${paymentMethod} → ${transferToAccount}`.slice(0, VALIDATION_LIMITS.SUBCATEGORY_MAX)
+              : subcategory.trim(),
           date,
           paymentMethod,
           ...(type === 'transfer' ? { transferToAccount } : {}),

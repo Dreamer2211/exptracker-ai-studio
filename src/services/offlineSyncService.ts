@@ -36,6 +36,7 @@ import {
   validateAndNormalizeLoanInput,
   validateAndNormalizeRecurringInput,
   validateAndNormalizeUniversityFeeInput,
+  type DetectedLegacyTransferPair,
 } from './ledgerService';
 import { getNetworkOnlineStatus } from '../hooks/useOnlineStatus';
 import {
@@ -755,6 +756,44 @@ export async function offlineMergeAccounts(
   const nextSnapshot = await persistOverlayAndNotify(uid);
   void triggerAutoFlush(uid, profile);
   return nextSnapshot;
+}
+
+export async function offlineMigrateTransferPairs(
+  uid: string,
+  profile: UserProfile | null,
+  pairs: DetectedLegacyTransferPair[]
+): Promise<CachedLedgerSnapshot> {
+  if (pairs.length === 0) {
+    return readCachedLedgerSnapshot(uid);
+  }
+
+  for (const { outEntry, inEntry, mergedInput } of pairs) {
+    const normalized = validateAndNormalizeEntryInput(mergedInput);
+    await enqueueOfflineOperation({
+      idempotencyKey: generateClientUUID(),
+      uid,
+      operation: 'UPDATE',
+      entityType: 'entry',
+      targetPath: `users/${uid}/entries/${outEntry.id}`,
+      recordId: outEntry.id,
+      payload: { ...normalized },
+      timestamp: Date.now(),
+    });
+    await enqueueOfflineOperation({
+      idempotencyKey: generateClientUUID(),
+      uid,
+      operation: 'DELETE',
+      entityType: 'entry',
+      targetPath: `users/${uid}/entries/${inEntry.id}`,
+      recordId: inEntry.id,
+      payload: {},
+      timestamp: Date.now(),
+    });
+  }
+
+  const snapshot = await persistOverlayAndNotify(uid);
+  void triggerAutoFlush(uid, profile);
+  return snapshot;
 }
 
 function buildLocalRecurringEntries(

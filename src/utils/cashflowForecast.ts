@@ -79,7 +79,12 @@ export function buildHistoricalCashflow(
   const stats: HistoricalCashflowMonth[] = [];
   for (let i = -(windowMonths - 1); i <= 0; i += 1) {
     const monthKey = shiftMonthKey(anchorMonthKey, i);
-    const list = allEntries.filter((e) => e.monthKey === monthKey);
+    const list = allEntries.filter(
+      (e) =>
+        e.monthKey === monthKey &&
+        e.type !== 'transfer' &&
+        e.category.trim().toLowerCase() !== 'transfer'
+    );
     const income = list
       .filter((e) => e.type === 'income')
       .reduce((s, e) => s + e.amount, 0);
@@ -143,6 +148,8 @@ export function buildSemesterForecast(params: {
       existingRecurringKeys.add(`${e.recurringRuleId}__${e.date}`);
     }
     if (e.monthKey < currentMonthKey || e.monthKey > horizonEndMonth) continue;
+
+    if (e.type === 'transfer' || e.category.trim().toLowerCase() === 'transfer') continue;
 
     // For current month, only upcoming dated items or active recurring items affect upcoming chart expectations
     const isUpcomingInCurrentMonth = e.monthKey === currentMonthKey && e.date > today;
@@ -376,7 +383,12 @@ export function buildCombinedCashflowTimeline(params: {
   const forwardSlice = forwardForecast.points.slice(0, futureCount);
 
   const pastPoints: CombinedTimelinePoint[] = pastMonths.map((monthKey) => {
-    const list = allEntries.filter((e) => e.monthKey === monthKey);
+    const list = allEntries.filter(
+      (e) =>
+        e.monthKey === monthKey &&
+        e.type !== 'transfer' &&
+        e.category.trim().toLowerCase() !== 'transfer'
+    );
     const income = Math.round(
       list.filter((e) => e.type === 'income').reduce((s, e) => s + e.amount, 0) * 100
     ) / 100;
@@ -402,7 +414,12 @@ export function buildCombinedCashflowTimeline(params: {
 
   // For the current month, blend already-logged actuals this month with upcoming recurring + due unpaid Uni Fees
   const forwardPoints: CombinedTimelinePoint[] = forwardSlice.map((fp) => {
-    const monthLogged = allEntries.filter((e) => e.monthKey === fp.monthKey);
+    const monthLogged = allEntries.filter(
+      (e) =>
+        e.monthKey === fp.monthKey &&
+        e.type !== 'transfer' &&
+        e.category.trim().toLowerCase() !== 'transfer'
+    );
     const today = getTodayISO();
     const actualToDateIncome = fp.isCurrentMonth
       ? monthLogged

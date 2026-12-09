@@ -171,7 +171,12 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
             ? savedConfig.openingBalance
             : rollingBalance;
 
-      const mEntries = entries.filter((e) => e.monthKey === mKey);
+      const mEntries = entries.filter(
+        (e) =>
+          e.monthKey === mKey &&
+          e.type !== 'transfer' &&
+          e.category.trim().toLowerCase() !== 'transfer'
+      );
       const loggedIncome = mEntries
         .filter((e) => e.type === 'income')
         .reduce((s, e) => s + e.amount, 0);

@@ -482,6 +482,9 @@ export function computeSummaryAndBreakdownCaches(
     const incomeMap = new Map<string, { amount: number; count: number }>();
 
     for (const entry of mEntries) {
+      if (entry.type === 'transfer' || entry.category.trim().toLowerCase() === 'transfer') {
+        continue;
+      }
       if (entry.type === 'income') {
         totalIncome += entry.amount;
         const slot = incomeMap.get(entry.category) || { amount: 0, count: 0 };
@@ -495,7 +498,6 @@ export function computeSummaryAndBreakdownCaches(
         slot.count += 1;
         expenseMap.set(entry.category, slot);
       }
-      // 'transfer' entries move money between accounts and are excluded from Income & Expense totals
     }
 
     const netCashflow = Math.round((totalIncome - totalExpense) * 100) / 100;

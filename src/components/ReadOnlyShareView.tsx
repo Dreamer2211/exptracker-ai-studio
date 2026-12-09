@@ -162,10 +162,10 @@ export const ReadOnlyShareView: React.FC<ReadOnlyShareViewProps> = ({
     if (!hasConfig && prevEntries.length === 0) return null;
     const prevOpening = monthlyConfigs[previousMonthKey]?.openingBalance || 0;
     const prevIncome = prevEntries
-      .filter((e) => e.type === 'income')
+      .filter((e) => e.type === 'income' && e.category.trim().toLowerCase() !== 'transfer')
       .reduce((s, e) => s + e.amount, 0);
     const prevExpense = prevEntries
-      .filter((e) => e.type === 'expense')
+      .filter((e) => e.type === 'expense' && e.category.trim().toLowerCase() !== 'transfer')
       .reduce((s, e) => s + e.amount, 0);
     return prevOpening + prevIncome - prevExpense;
   }, [entries, monthlyConfigs, previousMonthKey]);

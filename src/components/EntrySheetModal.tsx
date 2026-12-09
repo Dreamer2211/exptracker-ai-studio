@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { evaluateEntryBudgetImpact } from '../services/budgetAlertService';
+import { extractCustomTransferNote } from '../services/ledgerService';
 import {
   DEFAULT_CATEGORIES,
   PAYMENT_METHODS,
@@ -239,7 +240,11 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
         methodOptions[1] ||
         'Cash';
       setTransferToAccount(defaultDest);
-      setDescription(sourceEntry.description || '');
+      setDescription(
+        sourceEntry.type === 'transfer'
+          ? extractCustomTransferNote(sourceEntry.description || '')
+          : sourceEntry.description || ''
+      );
     } else {
       const expenseDefaults =
         categories.length > 0
@@ -897,7 +902,7 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
               onChange={(e) => setDescription(e.target.value)}
               placeholder={
                 type === 'transfer'
-                  ? 'e.g., ATM cash withdrawal or bank-to-JazzCash top-up...'
+                  ? `Optional note (defaults to "Transferred from ${paymentMethod} to ${transferToAccount || 'Account'}")`
                   : 'Route, fare details, merchant, or invoice note...'
               }
               className="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 py-2.5 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:border-teal-600 focus:outline-none resize-none"

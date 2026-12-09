@@ -59,6 +59,7 @@ import { isBiometricLockEnabled, verifyBiometricIdentity } from './services/biom
 import {
   computeAccountSummaries,
   computeWaqasLoanLedger,
+  detectPairedLegacyTransfers,
   disableScopedShareLink,
   enableScopedShareLink,
   ensureUserProfile,
@@ -116,6 +117,7 @@ import {
   offlineDeleteRecurringRule,
   offlineDeleteUniversityFee,
   offlineMergeAccounts,
+  offlineMigrateTransferPairs,
   offlineSaveAttachment,
   offlineSaveMonthlyConfig,
   offlineSaveUniversityFeeSettings,
@@ -317,6 +319,7 @@ export default function App() {
 
   const syncInFlightRef = useRef(false);
   const lastSyncSigRef = useRef('');
+  const migratedTransferPairSigRef = useRef('');
   const explicitSignOutRef = useRef(false);
   const profileRef = useRef<UserProfile | null>(null);
   profileRef.current = profile;
@@ -360,6 +363,33 @@ export default function App() {
       setSyncStatus(next);
     });
   }, []);
+
+  // Auto-migrate legacy paired -OUT / -IN transfer entries into unified Transfer records
+  useEffect(() => {
+    if (dataLoading || !effectiveUid || activeShareToken) return;
+    const pairs = detectPairedLegacyTransfers(entries);
+    if (pairs.length === 0) return;
+
+    const sig = pairs
+      .map((p) => `${p.outEntry.id}:${p.inEntry.id}`)
+      .sort()
+      .join('|');
+    if (migratedTransferPairSigRef.current === sig) return;
+    migratedTransferPairSigRef.current = sig;
+
+    let active = true;
+    void offlineMigrateTransferPairs(effectiveUid, profileRef.current, pairs)
+      .then((snapshot) => {
+        if (active) applySnapshotToState(snapshot);
+      })
+      .catch(() => {
+        migratedTransferPairSigRef.current = '';
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [dataLoading, effectiveUid, activeShareToken, entries, applySnapshotToState]);
 
   useEffect(() => {
     if (!actionToast) return;
@@ -466,6 +496,7 @@ export default function App() {
           setUniversityFeeSettings(null);
           setAttachments({});
           lastSyncSigRef.current = '';
+          migratedTransferPairSigRef.current = '';
           setSelectedAccountName(null);
           setBiometricLocked(false);
           setDataLoading(false);
@@ -960,10 +991,10 @@ export default function App() {
     if (!hasConfig && prevEntries.length === 0) return null;
     const prevOpening = monthlyConfigs[previousMonthKey]?.openingBalance || 0;
     const prevIncome = prevEntries
-      .filter((e) => e.type === 'income')
+      .filter((e) => e.type === 'income' && e.category.trim().toLowerCase() !== 'transfer')
       .reduce((s, e) => s + e.amount, 0);
     const prevExpense = prevEntries
-      .filter((e) => e.type === 'expense')
+      .filter((e) => e.type === 'expense' && e.category.trim().toLowerCase() !== 'transfer')
       .reduce((s, e) => s + e.amount, 0);
     return prevOpening + prevIncome - prevExpense;
   }, [entries, monthlyConfigs, previousMonthKey]);
@@ -993,10 +1024,14 @@ export default function App() {
   const expenseCategoryNames = useMemo(() => {
     const names = new Set<string>();
     for (const c of categories) {
-      if (c.type === 'expense') names.add(c.name);
+      if (c.type === 'expense' && c.name.trim().toLowerCase() !== 'transfer') {
+        names.add(c.name);
+      }
     }
     for (const e of entries) {
-      if (e.type === 'expense') names.add(e.category);
+      if (e.type === 'expense' && e.category.trim().toLowerCase() !== 'transfer') {
+        names.add(e.category);
+      }
     }
     return Array.from(names).sort((a, b) => a.localeCompare(b));
   }, [categories, entries]);
@@ -1004,10 +1039,14 @@ export default function App() {
   const incomeCategoryNames = useMemo(() => {
     const names = new Set<string>();
     for (const c of categories) {
-      if (c.type === 'income') names.add(c.name);
+      if (c.type === 'income' && c.name.trim().toLowerCase() !== 'transfer') {
+        names.add(c.name);
+      }
     }
     for (const e of entries) {
-      if (e.type === 'income') names.add(e.category);
+      if (e.type === 'income' && e.category.trim().toLowerCase() !== 'transfer') {
+        names.add(e.category);
+      }
     }
     return Array.from(names).sort((a, b) => a.localeCompare(b));
   }, [categories, entries]);

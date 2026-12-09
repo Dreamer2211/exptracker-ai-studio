@@ -135,11 +135,17 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
   const currentMonthKey = getCurrentMonthKey();
 
   const totalIncome = useMemo(
-    () => monthEntries.filter((e) => e.type === 'income').reduce((s, e) => s + e.amount, 0),
+    () =>
+      monthEntries
+        .filter((e) => e.type === 'income' && e.category.trim().toLowerCase() !== 'transfer')
+        .reduce((s, e) => s + e.amount, 0),
     [monthEntries]
   );
   const totalExpense = useMemo(
-    () => monthEntries.filter((e) => e.type === 'expense').reduce((s, e) => s + e.amount, 0),
+    () =>
+      monthEntries
+        .filter((e) => e.type === 'expense' && e.category.trim().toLowerCase() !== 'transfer')
+        .reduce((s, e) => s + e.amount, 0),
     [monthEntries]
   );
   const netCashFlow = totalIncome - totalExpense;
@@ -174,13 +180,19 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
   const expenseCategories = useMemo(() => {
     const names = new Set<string>();
     for (const c of categories) {
-      if (c.type === 'expense') names.add(c.name);
+      if (c.type === 'expense' && c.name.trim().toLowerCase() !== 'transfer') {
+        names.add(c.name);
+      }
     }
     for (const e of monthEntries) {
-      if (e.type === 'expense') names.add(e.category);
+      if (e.type === 'expense' && e.category.trim().toLowerCase() !== 'transfer') {
+        names.add(e.category);
+      }
     }
     for (const k of Object.keys(savedBudgets)) {
-      names.add(k);
+      if (k.trim().toLowerCase() !== 'transfer') {
+        names.add(k);
+      }
     }
     return Array.from(names).sort((a, b) => a.localeCompare(b));
   }, [categories, monthEntries, savedBudgets]);
@@ -191,7 +203,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
       { total: number; count: number; subs: Map<string, { amount: number; count: number }> }
     >();
     for (const e of monthEntries) {
-      if (e.type !== 'expense') continue;
+      if (e.type !== 'expense' || e.category.trim().toLowerCase() === 'transfer') continue;
       const prev = map.get(e.category) || {
         total: 0,
         count: 0,
@@ -212,7 +224,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
   const incomeCategoriesSummary = useMemo(() => {
     const map = new Map<string, { amount: number; count: number }>();
     for (const e of monthEntries) {
-      if (e.type !== 'income') continue;
+      if (e.type !== 'income' || e.category.trim().toLowerCase() === 'transfer') continue;
       const prev = map.get(e.category) || { amount: 0, count: 0 };
       prev.amount += e.amount;
       prev.count += 1;

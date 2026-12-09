@@ -85,10 +85,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 
   const monthTotals = useMemo(() => {
     const income = monthEntries
-      .filter((e) => e.type === 'income')
+      .filter((e) => e.type === 'income' && e.category.trim().toLowerCase() !== 'transfer')
       .reduce((s, e) => s + e.amount, 0);
     const expense = monthEntries
-      .filter((e) => e.type === 'expense')
+      .filter((e) => e.type === 'expense' && e.category.trim().toLowerCase() !== 'transfer')
       .reduce((s, e) => s + e.amount, 0);
     const savingsRate = income > 0 ? ((income - expense) / income) * 100 : null;
 
@@ -123,7 +123,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   }, [monthEntries, selectedMonth, monthlyConfig]);
 
   const categoryStats = useMemo(() => {
-    const filtered = monthEntries.filter((e) => e.type === focusType);
+    const filtered = monthEntries.filter(
+      (e) => e.type === focusType && e.category.trim().toLowerCase() !== 'transfer'
+    );
     const total = filtered.reduce((sum, e) => sum + e.amount, 0);
     const savedBudgets = monthlyConfig?.categoryBudgets || {};
     const map = new Map<
@@ -183,7 +185,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   const topExpenseCategory = useMemo(() => {
     const map = new Map<string, number>();
     for (const e of monthEntries) {
-      if (e.type !== 'expense') continue;
+      if (e.type !== 'expense' || e.category.trim().toLowerCase() === 'transfer') continue;
       map.set(e.category, (map.get(e.category) || 0) + e.amount);
     }
     let best: { name: string; amount: number } | null = null;
@@ -216,7 +218,9 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   }, [categoryStats.list]);
 
   const paymentMethodStats = useMemo(() => {
-    const filtered = monthEntries.filter((e) => e.type === focusType);
+    const filtered = monthEntries.filter(
+      (e) => e.type === focusType && e.category.trim().toLowerCase() !== 'transfer'
+    );
     const total = filtered.reduce((sum, e) => sum + e.amount, 0);
     const map = new Map<string, number>();
     for (const e of filtered) {

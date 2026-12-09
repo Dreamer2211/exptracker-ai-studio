@@ -1,5 +1,10 @@
 import * as XLSX from 'xlsx';
-import { inferAccountType } from '../services/ledgerService';
+import {
+  extractCustomTransferNote,
+  formatTransferDescription,
+  formatTransferRouteLabel,
+  inferAccountType,
+} from '../services/ledgerService';
 import {
   VALIDATION_LIMITS,
   type AccountType,
@@ -450,7 +455,7 @@ export async function parseExcelWorkbook(
 
   const registerCategory = (type: TransactionType, categoryRaw: string, subcategoryRaw = '') => {
     const category = categoryRaw.trim().slice(0, VALIDATION_LIMITS.CATEGORY_MAX);
-    if (!category) return;
+    if (!category || type === 'transfer' || category.toLowerCase() === 'transfer') return;
     const subcategory = subcategoryRaw.trim().slice(0, VALIDATION_LIMITS.SUBCATEGORY_MAX);
     const key = `${type}::${category.toLowerCase()}::${subcategory.toLowerCase()}`;
     if (!categorySet.has(key)) {
@@ -784,55 +789,45 @@ export async function parseExcelWorkbook(
         if (rawType.includes('transfer')) {
           registerAccount(paymentMethod);
           if (toAccount) {
+            if (toAccount.toLowerCase() === paymentMethod.toLowerCase()) {
+              warnings.push(
+                `Sheet "${sheetName}" row ${r + 1}: skipped self-transfer (${paymentMethod} → ${toAccount}).`
+              );
+              continue;
+            }
             registerAccount(toAccount);
-            const outSub = `To ${toAccount}`.slice(0, VALIDATION_LIMITS.SUBCATEGORY_MAX);
-            const inSub = `From ${paymentMethod}`.slice(0, VALIDATION_LIMITS.SUBCATEGORY_MAX);
-            registerCategory('expense', 'Transfer', outSub);
-            registerCategory('income', 'Transfer', inSub);
-
-            const outDesc = (
-              description ? `${description} (Transfer → ${toAccount})` : `Transfer to ${toAccount}`
-            ).slice(0, VALIDATION_LIMITS.DESCRIPTION_MAX);
-            const inDesc = (
-              description ? `${description} (Transfer ← ${paymentMethod})` : `Transfer from ${paymentMethod}`
-            ).slice(0, VALIDATION_LIMITS.DESCRIPTION_MAX);
-
+            const cleanTxCode = txCode
+              ? txCode.replace(/-(OUT|IN)$/i, '').slice(0, VALIDATION_LIMITS.CODE_MAX)
+              : '';
             pushParsedEntry(r + 1, {
-              txCode: txCode ? `${txCode}-OUT`.slice(0, VALIDATION_LIMITS.CODE_MAX) : undefined,
-              includeInShare,
-              type: 'expense',
+              txCode: cleanTxCode || undefined,
+              includeInShare: false,
+              type: 'transfer',
               amount: roundedAmount,
               category: 'Transfer',
-              subcategory: outSub,
+              subcategory: formatTransferRouteLabel(paymentMethod, toAccount),
               date,
               paymentMethod,
-              description: outDesc,
-            });
-            pushParsedEntry(r + 1, {
-              txCode: txCode ? `${txCode}-IN`.slice(0, VALIDATION_LIMITS.CODE_MAX) : undefined,
-              includeInShare,
-              type: 'income',
-              amount: roundedAmount,
-              category: 'Transfer',
-              subcategory: inSub,
-              date,
-              paymentMethod: toAccount,
-              description: inDesc,
+              transferToAccount: toAccount,
+              description: formatTransferDescription(paymentMethod, toAccount, description),
             });
           } else {
             const transferCat = (rawCategory || 'Transfer').slice(0, VALIDATION_LIMITS.CATEGORY_MAX);
-            const outSub = (baseSubcategory || 'Transfer Out').slice(0, VALIDATION_LIMITS.SUBCATEGORY_MAX);
-            registerCategory('expense', transferCat, outSub);
+            const isInLeg = /-IN$/i.test(txCode) || /^from\s+/i.test(baseSubcategory);
+            const legSub = (baseSubcategory || (isInLeg ? 'Transfer In' : 'Transfer Out')).slice(
+              0,
+              VALIDATION_LIMITS.SUBCATEGORY_MAX
+            );
             pushParsedEntry(r + 1, {
               txCode: txCode || undefined,
-              includeInShare,
-              type: 'expense',
+              includeInShare: false,
+              type: isInLeg ? 'income' : 'expense',
               amount: roundedAmount,
               category: transferCat,
-              subcategory: outSub,
+              subcategory: legSub,
               date,
               paymentMethod,
-              description: description || 'Transfer out',
+              description: description || (isInLeg ? 'Transfer in' : 'Transfer out'),
             });
           }
           continue;
@@ -863,10 +858,120 @@ export async function parseExcelWorkbook(
     }
   }
 
+  // Merge any legacy -OUT / -IN paired transfer rows inside the imported workbook into single Transfer records
+  const mergedDropIndices = new Set<number>();
+  // Pass A: Explicit -OUT / -IN txCode pairs
+  for (let i = 0; i < rawEntries.length; i++) {
+    if (mergedDropIndices.has(i)) continue;
+    const outRow = rawEntries[i];
+    if (outRow.input.type !== 'expense') continue;
+    const outMatch = /^(.+)-OUT$/i.exec((outRow.input.txCode || '').trim());
+    if (!outMatch) continue;
+
+    const baseCode = outMatch[1].trim();
+    const baseLower = baseCode.toLowerCase();
+    const outAmt = Math.round(outRow.input.amount * 100);
+    const outMethodKey = outRow.input.paymentMethod.trim().toLowerCase();
+
+    const inIdx = rawEntries.findIndex((cand, j) => {
+      if (j === i || mergedDropIndices.has(j) || cand.input.type !== 'income') return false;
+      const inMatch = /^(.+)-IN$/i.exec((cand.input.txCode || '').trim());
+      if (!inMatch || inMatch[1].trim().toLowerCase() !== baseLower) return false;
+      return (
+        cand.input.date === outRow.input.date &&
+        Math.round(cand.input.amount * 100) === outAmt &&
+        cand.input.paymentMethod.trim().toLowerCase() !== outMethodKey
+      );
+    });
+
+    if (inIdx !== -1) {
+      const inRow = rawEntries[inIdx];
+      const fromAcc = outRow.input.paymentMethod.trim();
+      const toAcc = inRow.input.paymentMethod.trim();
+      const customNote =
+        extractCustomTransferNote(outRow.input.description || '') ||
+        extractCustomTransferNote(inRow.input.description || '');
+      outRow.input = {
+        txCode: baseCode.slice(0, VALIDATION_LIMITS.CODE_MAX),
+        includeInShare: false,
+        type: 'transfer',
+        amount: outRow.input.amount,
+        category: 'Transfer',
+        subcategory: formatTransferRouteLabel(fromAcc, toAcc),
+        date: outRow.input.date,
+        paymentMethod: fromAcc,
+        transferToAccount: toAcc,
+        description: formatTransferDescription(fromAcc, toAcc, customNote),
+      };
+      mergedDropIndices.add(inIdx);
+    }
+  }
+  // Pass B: Paired Transfer category rows without -OUT/-IN suffixes
+  for (let i = 0; i < rawEntries.length; i++) {
+    if (mergedDropIndices.has(i)) continue;
+    const outRow = rawEntries[i];
+    if (
+      outRow.input.type !== 'expense' ||
+      outRow.input.category.trim().toLowerCase() !== 'transfer'
+    ) {
+      continue;
+    }
+
+    const outAmt = Math.round(outRow.input.amount * 100);
+    const outMethodKey = outRow.input.paymentMethod.trim().toLowerCase();
+    const toSubMatch = /^to\s+(.+)$/i.exec((outRow.input.subcategory || '').trim());
+    const expectedToKey = toSubMatch ? toSubMatch[1].trim().toLowerCase() : '';
+
+    const inIdx = rawEntries.findIndex((cand, j) => {
+      if (j === i || mergedDropIndices.has(j) || cand.input.type !== 'income') return false;
+      if (cand.input.category.trim().toLowerCase() !== 'transfer') return false;
+      if (cand.input.date !== outRow.input.date || Math.round(cand.input.amount * 100) !== outAmt) {
+        return false;
+      }
+      const inMethodKey = cand.input.paymentMethod.trim().toLowerCase();
+      if (inMethodKey === outMethodKey) return false;
+      if (expectedToKey && inMethodKey === expectedToKey) return true;
+      const fromSubMatch = /^from\s+(.+)$/i.exec((cand.input.subcategory || '').trim());
+      return Boolean(fromSubMatch && fromSubMatch[1].trim().toLowerCase() === outMethodKey);
+    });
+
+    if (inIdx !== -1) {
+      const inRow = rawEntries[inIdx];
+      const fromAcc = outRow.input.paymentMethod.trim();
+      const toAcc = inRow.input.paymentMethod.trim();
+      const rawCode = (outRow.input.txCode || inRow.input.txCode || '')
+        .trim()
+        .replace(/-(OUT|IN)$/i, '');
+      const customNote =
+        extractCustomTransferNote(outRow.input.description || '') ||
+        extractCustomTransferNote(inRow.input.description || '');
+      outRow.input = {
+        txCode: rawCode ? rawCode.slice(0, VALIDATION_LIMITS.CODE_MAX) : undefined,
+        includeInShare: false,
+        type: 'transfer',
+        amount: outRow.input.amount,
+        category: 'Transfer',
+        subcategory: formatTransferRouteLabel(fromAcc, toAcc),
+        date: outRow.input.date,
+        paymentMethod: fromAcc,
+        transferToAccount: toAcc,
+        description: formatTransferDescription(fromAcc, toAcc, customNote),
+      };
+      mergedDropIndices.add(inIdx);
+    }
+  }
+  if (mergedDropIndices.size > 0) {
+    const compacted = rawEntries.filter((_, idx) => !mergedDropIndices.has(idx));
+    rawEntries.length = 0;
+    rawEntries.push(...compacted);
+  }
+
   // Two-pass 1-to-1 reconciliation against existing Firestore entries & loans
   // Pass 1 claims exact-date duplicates first; Pass 2 detects existing records
   // whose date was shifted (e.g. remapped to 2026-12 or shifted ±1 day by timezone).
   const usedEntryIds = new Set<string>();
+  const stripTransferSuffix = (code: string) =>
+    code.trim().replace(/-(OUT|IN)$/i, '').toLowerCase();
   const entryStates: Array<{
     matchStatus: ImportMatchStatus;
     matchedExistingId?: string;
@@ -879,11 +984,35 @@ export async function parseExcelWorkbook(
     const inp = row.input;
     const amt = Math.round(inp.amount * 100);
     const normCode = (inp.txCode || '').trim().toLowerCase();
+    const normBaseCode = stripTransferSuffix(normCode);
     const normDesc = normalizeTextKey(inp.description || inp.category);
 
     const exact = existingEntries.find((e) => {
       if (usedEntryIds.has(e.id) || e.date !== inp.date) return false;
       if (normCode && (e.txCode || '').trim().toLowerCase() === normCode) return true;
+      if (inp.type === 'transfer') {
+        if (normBaseCode && stripTransferSuffix(e.txCode || '') === normBaseCode) {
+          return true;
+        }
+        if (
+          e.type === 'transfer' &&
+          Math.round(e.amount * 100) === amt &&
+          normalizeTextKey(e.paymentMethod) === normalizeTextKey(inp.paymentMethod) &&
+          normalizeTextKey(e.transferToAccount || '') ===
+            normalizeTextKey(inp.transferToAccount || '')
+        ) {
+          return true;
+        }
+        if (
+          e.type === 'expense' &&
+          e.category.trim().toLowerCase() === 'transfer' &&
+          Math.round(e.amount * 100) === amt &&
+          normalizeTextKey(e.paymentMethod) === normalizeTextKey(inp.paymentMethod)
+        ) {
+          return true;
+        }
+        return false;
+      }
       return (
         Math.round(e.amount * 100) === amt &&
         e.type === inp.type &&
@@ -897,9 +1026,11 @@ export async function parseExcelWorkbook(
         matchedExistingId: exact.id,
         matchedExistingDate: exact.date,
         duplicateReason:
-          normCode && (exact.txCode || '').trim().toLowerCase() === normCode
+          normCode && stripTransferSuffix(exact.txCode || '') === normBaseCode
             ? `Matches Tx ID ${inp.txCode}`
-            : 'Matches existing date, type, amount & notes',
+            : inp.type === 'transfer'
+              ? 'Matches existing transfer route, date & amount'
+              : 'Matches existing date, type, amount & notes',
       };
     }
   });
@@ -910,13 +1041,24 @@ export async function parseExcelWorkbook(
     const inp = row.input;
     const amt = Math.round(inp.amount * 100);
     const normCode = (inp.txCode || '').trim().toLowerCase();
+    const normBaseCode = stripTransferSuffix(normCode);
     const normCat = normalizeTextKey(inp.category);
     const normDesc = normalizeTextKey(inp.description || '');
     const normMethod = normalizeTextKey(inp.paymentMethod);
+    const normTo = normalizeTextKey(inp.transferToAccount || '');
 
     const isContentMatch = (e: LedgerEntry, requireMethod: boolean) => {
       if (usedEntryIds.has(e.id)) return false;
-      if (Math.round(e.amount * 100) !== amt || e.type !== inp.type) return false;
+      if (Math.round(e.amount * 100) !== amt) return false;
+      if (inp.type === 'transfer') {
+        if (e.type !== 'transfer') return false;
+        if (!requireMethod) return true;
+        return (
+          normalizeTextKey(e.paymentMethod) === normMethod &&
+          normalizeTextKey(e.transferToAccount || '') === normTo
+        );
+      }
+      if (e.type !== inp.type) return false;
       if (normalizeTextKey(e.category) !== normCat) return false;
       if (normalizeTextKey(e.description || '') !== normDesc) return false;
       if (requireMethod && normalizeTextKey(e.paymentMethod) !== normMethod) return false;
@@ -928,8 +1070,11 @@ export async function parseExcelWorkbook(
         ? existingEntries.find(
             (e) =>
               !usedEntryIds.has(e.id) &&
-              (e.txCode || '').trim().toLowerCase() === normCode &&
-              e.type === inp.type &&
+              stripTransferSuffix(e.txCode || '') === normBaseCode &&
+              (e.type === inp.type ||
+                (inp.type === 'transfer' &&
+                  e.type === 'expense' &&
+                  e.category.trim().toLowerCase() === 'transfer')) &&
               Math.round(e.amount * 100) === amt
           )
         : undefined) ||

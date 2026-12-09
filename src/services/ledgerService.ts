@@ -163,6 +163,149 @@ export function computeWaqasLoanLedger(loans: WaqasLoanEntry[]): {
   };
 }
 
+export function formatTransferRouteLabel(fromAccount: string, toAccount: string): string {
+  const from = fromAccount.trim();
+  const to = toAccount.trim();
+  if (!from && !to) return '';
+  return `${from} → ${to || 'Account'}`.slice(0, VALIDATION_LIMITS.SUBCATEGORY_MAX);
+}
+
+export function extractCustomTransferNote(rawDescription: string): string {
+  let note = (rawDescription || '').trim();
+  if (!note) return '';
+  note = note.replace(/\s*\(Transfer\s*[→←]\s*[^)]+\)$/i, '').trim();
+  const transferredMatch = /^Transferred from .+? to .+?(?:\s*[·—\-:]\s*(.*))?$/i.exec(note);
+  if (transferredMatch) {
+    return (transferredMatch[1] || '').trim();
+  }
+  if (/^Transfer\s+(?:to|from)\s+.+$/i.test(note) || /^Transfer\s+(?:out|in)$/i.test(note)) {
+    return '';
+  }
+  return note;
+}
+
+export function formatTransferDescription(
+  fromAccount: string,
+  toAccount: string,
+  rawNote?: string
+): string {
+  const from = fromAccount.trim() || 'Account';
+  const to = toAccount.trim() || 'Account';
+  const base = `Transferred from ${from} to ${to}`;
+  const custom = extractCustomTransferNote(rawNote || '');
+  if (custom) {
+    return `${base} · ${custom}`.slice(0, VALIDATION_LIMITS.DESCRIPTION_MAX);
+  }
+  return base.slice(0, VALIDATION_LIMITS.DESCRIPTION_MAX);
+}
+
+export interface DetectedLegacyTransferPair {
+  outEntry: LedgerEntry;
+  inEntry: LedgerEntry;
+  mergedInput: EntryInput;
+}
+
+export function detectPairedLegacyTransfers(
+  entries: LedgerEntry[]
+): DetectedLegacyTransferPair[] {
+  const usedIds = new Set<string>();
+  const pairs: DetectedLegacyTransferPair[] = [];
+
+  const buildPairResult = (
+    outEntry: LedgerEntry,
+    inEntry: LedgerEntry,
+    baseTxCode: string
+  ): DetectedLegacyTransferPair => {
+    const fromAccount = outEntry.paymentMethod.trim();
+    const toAccount = inEntry.paymentMethod.trim();
+    const rawNote =
+      extractCustomTransferNote(outEntry.description || '') ||
+      extractCustomTransferNote(inEntry.description || '');
+    return {
+      outEntry,
+      inEntry,
+      mergedInput: {
+        txCode: baseTxCode.slice(0, VALIDATION_LIMITS.CODE_MAX),
+        includeInShare: false,
+        type: 'transfer',
+        amount: outEntry.amount,
+        category: 'Transfer',
+        subcategory: formatTransferRouteLabel(fromAccount, toAccount),
+        date: outEntry.date,
+        paymentMethod: fromAccount,
+        transferToAccount: toAccount,
+        ...(outEntry.attachmentId
+          ? { attachmentId: outEntry.attachmentId }
+          : inEntry.attachmentId
+            ? { attachmentId: inEntry.attachmentId }
+            : {}),
+        description: formatTransferDescription(fromAccount, toAccount, rawNote),
+      },
+    };
+  };
+
+  // Pass 1: Explicit -OUT / -IN pairs sharing a base Tx ID (e.g. TX-060-OUT + TX-060-IN)
+  for (const outEntry of entries) {
+    if (usedIds.has(outEntry.id) || outEntry.type !== 'expense') continue;
+    const outCodeMatch = /^(.+)-OUT$/i.exec((outEntry.txCode || '').trim());
+    if (!outCodeMatch) continue;
+
+    const baseCode = outCodeMatch[1].trim();
+    const baseLower = baseCode.toLowerCase();
+    const outAmt = Math.round(outEntry.amount * 100);
+    const outMethodKey = outEntry.paymentMethod.trim().toLowerCase();
+
+    const inEntry = entries.find((cand) => {
+      if (usedIds.has(cand.id) || cand.id === outEntry.id || cand.type !== 'income') return false;
+      const inCodeMatch = /^(.+)-IN$/i.exec((cand.txCode || '').trim());
+      if (!inCodeMatch || inCodeMatch[1].trim().toLowerCase() !== baseLower) return false;
+      if (cand.date !== outEntry.date) return false;
+      if (Math.round(cand.amount * 100) !== outAmt) return false;
+      return cand.paymentMethod.trim().toLowerCase() !== outMethodKey;
+    });
+
+    if (inEntry) {
+      usedIds.add(outEntry.id);
+      usedIds.add(inEntry.id);
+      pairs.push(buildPairResult(outEntry, inEntry, baseCode));
+    }
+  }
+
+  // Pass 2: Legacy Transfer expense + income pairs without -OUT/-IN codes
+  for (const outEntry of entries) {
+    if (usedIds.has(outEntry.id) || outEntry.type !== 'expense') continue;
+    if (outEntry.category.trim().toLowerCase() !== 'transfer') continue;
+
+    const outAmt = Math.round(outEntry.amount * 100);
+    const outMethodKey = outEntry.paymentMethod.trim().toLowerCase();
+    const toSubMatch = /^to\s+(.+)$/i.exec((outEntry.subcategory || '').trim());
+    const expectedToKey = toSubMatch ? toSubMatch[1].trim().toLowerCase() : '';
+
+    const inEntry = entries.find((cand) => {
+      if (usedIds.has(cand.id) || cand.id === outEntry.id || cand.type !== 'income') return false;
+      if (cand.category.trim().toLowerCase() !== 'transfer') return false;
+      if (cand.date !== outEntry.date) return false;
+      if (Math.round(cand.amount * 100) !== outAmt) return false;
+      const inMethodKey = cand.paymentMethod.trim().toLowerCase();
+      if (inMethodKey === outMethodKey) return false;
+      if (expectedToKey && inMethodKey === expectedToKey) return true;
+      const fromSubMatch = /^from\s+(.+)$/i.exec((cand.subcategory || '').trim());
+      return Boolean(fromSubMatch && fromSubMatch[1].trim().toLowerCase() === outMethodKey);
+    });
+
+    if (inEntry) {
+      usedIds.add(outEntry.id);
+      usedIds.add(inEntry.id);
+      const rawCode = (outEntry.txCode || inEntry.txCode || '')
+        .trim()
+        .replace(/-(OUT|IN)$/i, '');
+      pairs.push(buildPairResult(outEntry, inEntry, rawCode));
+    }
+  }
+
+  return pairs;
+}
+
 export function validateAndNormalizeEntryInput(
   input: EntryInput
 ): EntryInput & { monthKey: string; txCode: string; includeInShare: boolean } {
@@ -199,7 +342,7 @@ export function validateAndNormalizeEntryInput(
       throw new Error('Source and destination accounts cannot be the same.');
     }
     category = 'Transfer';
-    subcategory = '';
+    subcategory = formatTransferRouteLabel(paymentMethod, transferToAccount);
   } else if (category.length < VALIDATION_LIMITS.CATEGORY_MIN) {
     throw new Error('Please choose or enter a category.');
   }
@@ -210,7 +353,10 @@ export function validateAndNormalizeEntryInput(
   }
   const monthKey = date.slice(0, 7);
 
-  const description = input.description.trim().slice(0, VALIDATION_LIMITS.DESCRIPTION_MAX);
+  const description =
+    type === 'transfer'
+      ? formatTransferDescription(paymentMethod, transferToAccount, input.description)
+      : input.description.trim().slice(0, VALIDATION_LIMITS.DESCRIPTION_MAX);
   const txCode = (input.txCode || '').trim().slice(0, VALIDATION_LIMITS.CODE_MAX);
   const includeInShare = type === 'transfer' ? false : input.includeInShare !== false;
   const rawRuleId = (input.recurringRuleId || '').trim().slice(0, 128);

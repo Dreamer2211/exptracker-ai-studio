@@ -96,12 +96,14 @@ export const TransactionList: React.FC<TransactionListProps> = ({
   }, [entries, categoryFilter]);
 
   const uniqueMethods = useMemo(() => {
-    const set = new Set<string>();
+    const map = new Map<string, string>();
     for (const e of entries) {
-      set.add(e.paymentMethod);
-      if (e.transferToAccount) set.add(e.transferToAccount);
+      const pm = e.paymentMethod.trim();
+      if (pm && !map.has(pm.toLowerCase())) map.set(pm.toLowerCase(), pm);
+      const dest = (e.transferToAccount || '').trim();
+      if (dest && !map.has(dest.toLowerCase())) map.set(dest.toLowerCase(), dest);
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
   }, [entries]);
 
   // Assign deterministic fallback TX-001 codes chronologically
@@ -124,12 +126,13 @@ export const TransactionList: React.FC<TransactionListProps> = ({
       if (categoryFilter !== 'all' && entry.category !== categoryFilter) return false;
       if (subcategoryFilter !== 'all' && (entry.subcategory || '').trim() !== subcategoryFilter)
         return false;
-      if (
-        methodFilter !== 'all' &&
-        entry.paymentMethod !== methodFilter &&
-        entry.transferToAccount !== methodFilter
-      ) {
-        return false;
+      if (methodFilter !== 'all') {
+        const targetMethodKey = methodFilter.trim().toLowerCase();
+        const fromKey = entry.paymentMethod.trim().toLowerCase();
+        const toKey = (entry.transferToAccount || '').trim().toLowerCase();
+        if (fromKey !== targetMethodKey && toKey !== targetMethodKey) {
+          return false;
+        }
       }
       const isShared = entry.includeInShare !== false;
       if (sharedFilter === 'yes' && !isShared) return false;
@@ -167,10 +170,10 @@ export const TransactionList: React.FC<TransactionListProps> = ({
 
   const filteredTotals = useMemo(() => {
     const income = filteredEntries
-      .filter((e) => e.type === 'income')
+      .filter((e) => e.type === 'income' && e.category.trim().toLowerCase() !== 'transfer')
       .reduce((s, e) => s + e.amount, 0);
     const expense = filteredEntries
-      .filter((e) => e.type === 'expense')
+      .filter((e) => e.type === 'expense' && e.category.trim().toLowerCase() !== 'transfer')
       .reduce((s, e) => s + e.amount, 0);
     return { income, expense, net: income - expense };
   }, [filteredEntries]);
@@ -440,7 +443,7 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                         <span
                           className={`inline-flex items-center gap-1 text-xs font-bold ${
                             isTransfer
-                              ? 'text-sky-700 dark:text-sky-400'
+                              ? 'px-2 py-0.5 rounded-lg bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/80 text-sky-700 dark:text-sky-300'
                               : isIncome
                                 ? 'text-emerald-700 dark:text-emerald-400'
                                 : 'text-rose-700 dark:text-rose-400'
@@ -457,13 +460,19 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                         </span>
                       </td>
                       <td className="py-3 px-3 font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                        {entry.category}
+                        {isTransfer ? 'Transfer' : entry.category}
                       </td>
                       <td className="py-3 px-3 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                        {(entry.subcategory || '').trim() || '—'}
+                        {isTransfer
+                          ? (entry.subcategory || '').trim() ||
+                            `${entry.paymentMethod} → ${entry.transferToAccount || '—'}`
+                          : (entry.subcategory || '').trim() || '—'}
                       </td>
-                      <td className="py-3 px-3 text-xs text-slate-600 dark:text-slate-400 max-w-[220px] truncate">
-                        {entry.description || '—'}
+                      <td className="py-3 px-3 text-xs text-slate-600 dark:text-slate-400 max-w-[240px] truncate">
+                        {isTransfer
+                          ? (entry.description || '').trim() ||
+                            `Transferred from ${entry.paymentMethod} to ${entry.transferToAccount || 'Account'}`
+                          : entry.description || '—'}
                       </td>
                       <td className="py-3 px-3 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         {isTransfer
@@ -484,7 +493,7 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                       <td
                         className={`py-3 px-4 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
                           isTransfer
-                            ? 'text-sky-700 dark:text-sky-400'
+                            ? 'text-slate-700 dark:text-slate-200'
                             : isIncome
                               ? 'text-emerald-700 dark:text-emerald-400'
                               : 'text-slate-900 dark:text-slate-100'
@@ -574,6 +583,13 @@ export const TransactionList: React.FC<TransactionListProps> = ({
               const methodDisplay = isTransfer
                 ? `${entry.paymentMethod} → ${entry.transferToAccount || '—'}`
                 : entry.paymentMethod;
+              const displayTitle = isTransfer
+                ? (entry.description || '').trim() ||
+                  `Transferred from ${entry.paymentMethod} to ${entry.transferToAccount || 'Account'}`
+                : entry.description || catLabel;
+              const displayMeta = isTransfer
+                ? `Transfer · ${methodDisplay}`
+                : `${catLabel} · ${methodDisplay}`;
 
               return (
                 <div key={entry.id} className="p-4 space-y-2 min-w-0">
@@ -600,10 +616,10 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                         </span>
                       </div>
                       <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 truncate">
-                        {entry.description || catLabel}
+                        {displayTitle}
                       </p>
                       <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                        {catLabel} · {methodDisplay}
+                        {displayMeta}
                       </p>
                     </div>
 
@@ -611,7 +627,7 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                       <p
                         className={`font-mono text-sm font-bold tabular-nums ${
                           isTransfer
-                            ? 'text-sky-700 dark:text-sky-400'
+                            ? 'text-slate-700 dark:text-slate-200'
                             : isIncome
                               ? 'text-emerald-700 dark:text-emerald-400'
                               : 'text-slate-900 dark:text-white'
@@ -619,9 +635,16 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                       >
                         {fmtSigned(entry.amount, entry.type)}
                       </p>
-                      <p className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                        {isTransfer ? 'Transfer' : isIncome ? 'Income' : 'Expense'}
-                      </p>
+                      {isTransfer ? (
+                        <span className="inline-flex items-center gap-1 mt-0.5 px-2 py-0.5 rounded-md bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800/80 text-[10px] font-bold text-sky-700 dark:text-sky-300">
+                          <ArrowLeftRight className="w-2.5 h-2.5" />
+                          <span>Transfer</span>
+                        </span>
+                      ) : (
+                        <p className="text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                          {isIncome ? 'Income' : 'Expense'}
+                        </p>
+                      )}
                     </div>
                   </div>
 

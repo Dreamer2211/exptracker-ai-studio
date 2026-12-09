@@ -101,7 +101,7 @@ export function computeCategoryBudgetAlerts(
   const spendMap = new Map<string, { spent: number; txCount: number }>();
 
   for (const e of entries) {
-    if (e.type !== 'expense') continue;
+    if (e.type !== 'expense' || e.category.trim().toLowerCase() === 'transfer') continue;
     if (e.monthKey !== monthKey) continue;
     const prev = spendMap.get(e.category) || { spent: 0, txCount: 0 };
     prev.spent += Number(e.amount) || 0;
@@ -168,7 +168,7 @@ export function evaluateEntryBudgetImpact(params: {
 
   let previousSpent = 0;
   for (const e of entries) {
-    if (e.type !== 'expense') continue;
+    if (e.type !== 'expense' || e.category.trim().toLowerCase() === 'transfer') continue;
     if (e.monthKey !== monthKey) continue;
     if (excludeEntryId && e.id === excludeEntryId) continue;
     if (e.category.trim().toLowerCase() !== cleanCat.toLowerCase()) continue;
