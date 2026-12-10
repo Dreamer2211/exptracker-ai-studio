@@ -87,7 +87,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "4b4e1636ecc1bddd432de62586562d2e"
   }, {
     "url": "index.html",
-    "revision": "fb73d77d3a532afe9d48f7d7fea983c5"
+    "revision": "a61739363d579d81848ddc8320a3e8dd"
   }, {
     "url": "icon.svg",
     "revision": "5cefd918b4a75be7e0c0981b890768bd"
@@ -113,28 +113,28 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/web-gWMx0bY8.js",
+    "url": "assets/web-Uv7b7gVX.js",
     "revision": null
   }, {
-    "url": "assets/web-ZicgabzZ.js",
+    "url": "assets/web-Nz5ZSPSp.js",
     "revision": null
   }, {
-    "url": "assets/web-DXoN7dmZ.js",
+    "url": "assets/web-D5rS7iN7.js",
     "revision": null
   }, {
-    "url": "assets/web-DBOjoZFF.js",
+    "url": "assets/web-CoPun07o.js",
     "revision": null
   }, {
-    "url": "assets/web-Czq0RcLC.js",
+    "url": "assets/web-CjgpdfhH.js",
     "revision": null
   }, {
-    "url": "assets/web-BXfj5BIi.js",
+    "url": "assets/web-BQfln6dh.js",
     "revision": null
   }, {
-    "url": "assets/index-S8vNuM8u.js",
+    "url": "assets/index-DXL0LFdK.js",
     "revision": null
   }, {
-    "url": "assets/index-CE4LHa82.css",
+    "url": "assets/index-9IHcIv1L.css",
     "revision": null
   }, {
     "url": "android-chrome-192x192.png",

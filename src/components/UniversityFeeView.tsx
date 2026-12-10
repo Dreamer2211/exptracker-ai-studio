@@ -20,6 +20,7 @@ import {
 import {
   DEFAULT_UNIVERSITY_FEE_HEADS,
   DEFAULT_UNIVERSITY_FEE_SETTINGS,
+  isNonAccountPaymentMethod,
   type AttachmentRecord,
   type UniversityFeeEntry,
   type UniversityFeeInstallment,
@@ -575,9 +576,18 @@ export const UniversityFeeView: React.FC<UniversityFeeViewProps> = ({
                                     {inst.installmentLabel}
                                   </span>
                                   <span className="text-slate-400">·</span>
-                                  <span className="font-semibold text-slate-700 dark:text-slate-200">
-                                    {inst.paymentMethod}
-                                  </span>
+                                  {isNonAccountPaymentMethod(inst.paymentMethod) ? (
+                                    <span
+                                      title="Paid directly — does not affect Cash or Bank balances"
+                                      className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                                    >
+                                      {inst.paymentMethod}
+                                    </span>
+                                  ) : (
+                                    <span className="font-semibold text-slate-700 dark:text-slate-200">
+                                      {inst.paymentMethod}
+                                    </span>
+                                  )}
                                   <span className="text-slate-400">·</span>
                                   <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                     {inst.date}

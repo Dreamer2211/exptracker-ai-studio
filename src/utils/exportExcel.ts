@@ -7,14 +7,15 @@ import {
   normalizeUniversityFeeRecord,
   resolveUniversityFeeInstallments,
 } from '../services/ledgerService';
-import type {
-  AccountSummary,
-  LedgerEntry,
-  MonthlyConfig,
-  ShareScope,
-  UniversityFeeEntry,
-  UniversityFeeSettings,
-  WaqasLoanEntry,
+import {
+  isNonAccountPaymentMethod,
+  type AccountSummary,
+  type LedgerEntry,
+  type MonthlyConfig,
+  type ShareScope,
+  type UniversityFeeEntry,
+  type UniversityFeeSettings,
+  type WaqasLoanEntry,
 } from '../types';
 import { formatMonthLabel, getCurrentMonthKey } from './formatters';
 import { DIRECT_TO_UNIVERSITY_METHOD } from './importExcel';
@@ -358,12 +359,17 @@ function buildExportTransactions(monthEntries: LedgerEntry[]): {
     }
 
     const accKey = entry.paymentMethod.trim().toLowerCase();
+    const skipAccountBucket = isNonAccountPaymentMethod(entry.paymentMethod);
     if (entry.type === 'income') {
       totalIncome += entry.amount;
-      incomeByAcc.set(accKey, (incomeByAcc.get(accKey) || 0) + entry.amount);
+      if (!skipAccountBucket) {
+        incomeByAcc.set(accKey, (incomeByAcc.get(accKey) || 0) + entry.amount);
+      }
     } else {
       totalExpense += entry.amount;
-      expenseByAcc.set(accKey, (expenseByAcc.get(accKey) || 0) + entry.amount);
+      if (!skipAccountBucket) {
+        expenseByAcc.set(accKey, (expenseByAcc.get(accKey) || 0) + entry.amount);
+      }
     }
 
     rows.push({

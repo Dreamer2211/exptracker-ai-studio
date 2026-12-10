@@ -7,6 +7,7 @@ import {
 } from '../services/ledgerService';
 import {
   VALIDATION_LIMITS,
+  isNonAccountPaymentMethod,
   type AccountType,
   type EntryInput,
   type LedgerEntry,
@@ -423,7 +424,7 @@ export async function parseExcelWorkbook(
       !cleanName ||
       cleanName === '—' ||
       cleanName === '-' ||
-      cleanName.toLowerCase() === DIRECT_TO_UNIVERSITY_METHOD.toLowerCase()
+      isNonAccountPaymentMethod(cleanName)
     ) {
       return;
     }

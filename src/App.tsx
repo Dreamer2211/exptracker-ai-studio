@@ -143,6 +143,7 @@ import {
 } from './services/otaUpdateService';
 import {
   DEFAULT_CURRENCY,
+  DIRECT_THIRD_PARTY_METHOD,
   VALIDATION_LIMITS,
   type AttachmentRecord,
   type CategoryType,
@@ -161,6 +162,7 @@ import {
   type UserAccountInput,
   type UserCategory,
   type UserProfile,
+  type WaqasLoanCompanionExpense,
   type WaqasLoanEntry,
   type WaqasLoanInput,
 } from './types';
@@ -1322,7 +1324,11 @@ export default function App() {
     setLoanModalOpen(true);
   };
 
-  const handleSaveLoan = async (input: WaqasLoanInput, existingId?: string) => {
+  const handleSaveLoan = async (
+    input: WaqasLoanInput,
+    existingId?: string,
+    companionExpense?: WaqasLoanCompanionExpense | null
+  ) => {
     if (!effectiveUid) return;
     if (existingId) {
       const snap = await offlineUpdateLoan(effectiveUid, profile, existingId, input);
@@ -1330,6 +1336,68 @@ export default function App() {
     } else {
       const { snapshot } = await offlineCreateLoan(effectiveUid, profile, input, loans);
       applySnapshotToState(snapshot);
+
+      if (companionExpense) {
+        const noteText = [input.loanCode || suggestedLoanCode, input.purpose, input.description]
+          .map((part) => (part || '').trim())
+          .filter(Boolean)
+          .join(' · ')
+          .slice(0, VALIDATION_LIMITS.DESCRIPTION_MAX);
+
+        const { snapshot: entrySnap } = await offlineCreateEntry(
+          effectiveUid,
+          profile,
+          {
+            txCode: suggestedTxCode,
+            includeInShare: true,
+            type: 'expense',
+            amount: input.amount,
+            category: companionExpense.category,
+            subcategory: companionExpense.subcategory,
+            date: input.date,
+            paymentMethod: DIRECT_THIRD_PARTY_METHOD,
+            description: noteText,
+          },
+          entries
+        );
+        applySnapshotToState(entrySnap);
+
+        const nextMonth = input.date.slice(0, 7);
+        if (nextMonth && nextMonth !== selectedMonth) {
+          setSelectedMonth(nextMonth);
+        }
+
+        if (budgetAlertsEnabled) {
+          const targetMonthKey = input.date.slice(0, 7);
+          const impact = evaluateEntryBudgetImpact({
+            entries,
+            monthlyConfig: monthlyConfigs[targetMonthKey],
+            monthKey: targetMonthKey,
+            category: companionExpense.category,
+            newAmount: input.amount,
+          });
+          if (impact && impact.crossedThreshold) {
+            const crossedAlert: CategoryBudgetAlert = {
+              category: impact.category,
+              monthKey: impact.monthKey,
+              budget: impact.budget,
+              spent: impact.projectedSpent,
+              percentUsed: impact.projectedPct,
+              threshold: impact.crossedThreshold,
+              severity: impact.crossedThreshold === 100 ? 'exceeded' : 'warning',
+              remaining: impact.remaining,
+              overBy: impact.overBy,
+              txCount: 1,
+            };
+            setActiveBudgetToast(crossedAlert);
+            void triggerCategoryBudgetNotificationIfNeeded(crossedAlert);
+          }
+        }
+
+        setActionToast(
+          `Saved ${input.loanCode || suggestedLoanCode} and logged matching ${companionExpense.category} expense`
+        );
+      }
     }
   };
 
@@ -2845,6 +2913,7 @@ export default function App() {
         editingLoan={editingLoan}
         suggestedCode={suggestedLoanCode}
         accountNames={accountNames}
+        categories={categories}
         defaultPaymentMethod={activeTab === 'accounts' ? selectedAccountName || undefined : undefined}
         onClose={() => setLoanModalOpen(false)}
         onSave={handleSaveLoan}

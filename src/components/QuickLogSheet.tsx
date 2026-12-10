@@ -17,8 +17,10 @@ import { useAppPreferences } from '../contexts/AppPreferencesContext';
 import { evaluateEntryBudgetImpact } from '../services/budgetAlertService';
 import {
   DEFAULT_CATEGORIES,
+  DIRECT_THIRD_PARTY_METHOD,
   PAYMENT_METHODS,
   VALIDATION_LIMITS,
+  isNonAccountPaymentMethod,
   type EntryInput,
   type LedgerEntry,
   type MonthlyConfig,
@@ -75,12 +77,12 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const amountInputRef = useRef<HTMLInputElement | null>(null);
 
-  const methodOptions = useMemo(() => {
+  const accountMethodOptions = useMemo(() => {
     const seen = new Set<string>();
     const list: string[] = [];
     for (const raw of [...accountNames, ...PAYMENT_METHODS]) {
       const clean = (raw || '').trim();
-      if (!clean) continue;
+      if (!clean || isNonAccountPaymentMethod(clean)) continue;
       const key = clean.toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
@@ -88,6 +90,11 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     }
     return list;
   }, [accountNames]);
+
+  const methodOptions = useMemo(
+    () => [...accountMethodOptions, DIRECT_THIRD_PARTY_METHOD],
+    [accountMethodOptions]
+  );
 
   const activeCategories = useMemo(() => {
     if (type === 'transfer') return [];
@@ -108,10 +115,10 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     if (!isOpen) return;
     const targetType: TransactionType =
       initialType === 'income' || initialType === 'transfer' ? initialType : 'expense';
-    const defaultFrom = methodOptions[0] || PAYMENT_METHODS[0] || 'Cash';
+    const defaultFrom = accountMethodOptions[0] || PAYMENT_METHODS[0] || 'Cash';
     const altTo =
-      methodOptions.find((m) => m.toLowerCase() !== defaultFrom.toLowerCase()) ||
-      methodOptions[1] ||
+      accountMethodOptions.find((m) => m.toLowerCase() !== defaultFrom.toLowerCase()) ||
+      accountMethodOptions[1] ||
       '';
 
     setType(targetType);
@@ -138,7 +145,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
     setErrorMsg(null);
     setSubmitting(false);
     setTimeout(() => amountInputRef.current?.focus(), 60);
-  }, [isOpen, initialType, defaultMonthKey, categories, methodOptions]);
+  }, [isOpen, initialType, defaultMonthKey, categories, accountMethodOptions]);
 
   const parsedAmount = Number(amountStr);
   const targetMonthKey =
@@ -184,8 +191,8 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
       setCategory('Transfer');
       setSubcategory('');
       const safeFrom =
-        methodOptions.find((m) => m.toLowerCase() === (paymentMethod || '').trim().toLowerCase()) ||
-        methodOptions[0] ||
+        accountMethodOptions.find((m) => m.toLowerCase() === (paymentMethod || '').trim().toLowerCase()) ||
+        accountMethodOptions[0] ||
         PAYMENT_METHODS[0] ||
         'Cash';
       if (safeFrom !== paymentMethod) {
@@ -194,9 +201,9 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
       const hasValidDest =
         Boolean(transferToAccount) &&
         transferToAccount.trim().toLowerCase() !== safeFrom.toLowerCase() &&
-        methodOptions.some((m) => m.toLowerCase() === transferToAccount.trim().toLowerCase());
+        accountMethodOptions.some((m) => m.toLowerCase() === transferToAccount.trim().toLowerCase());
       if (!hasValidDest) {
-        const alt = methodOptions.find((m) => m.toLowerCase() !== safeFrom.toLowerCase()) || '';
+        const alt = accountMethodOptions.find((m) => m.toLowerCase() !== safeFrom.toLowerCase()) || '';
         setTransferToAccount(alt);
       }
       return;
@@ -437,7 +444,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                     const nextFrom = e.target.value;
                     setPaymentMethod(nextFrom);
                     if (transferToAccount.toLowerCase() === nextFrom.toLowerCase()) {
-                      const alt = methodOptions.find(
+                      const alt = accountMethodOptions.find(
                         (m) => m.toLowerCase() !== nextFrom.toLowerCase()
                       );
                       setTransferToAccount(alt || '');
@@ -445,7 +452,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                   }}
                   className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-semibold text-slate-900 dark:text-white"
                 >
-                  {methodOptions.map((m) => (
+                  {accountMethodOptions.map((m) => (
                     <option key={m} value={m}>
                       {m}
                     </option>
@@ -461,7 +468,7 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
                   onChange={(e) => setTransferToAccount(e.target.value)}
                   className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-semibold text-slate-900 dark:text-white"
                 >
-                  {methodOptions
+                  {accountMethodOptions
                     .filter((m) => m.toLowerCase() !== paymentMethod.toLowerCase())
                     .map((m) => (
                       <option key={m} value={m}>
@@ -472,44 +479,51 @@ export const QuickLogSheet: React.FC<QuickLogSheetProps> = ({
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Category
-                </label>
-                <select
-                  value={category}
-                  onChange={(e) => {
-                    const nextCat = e.target.value;
-                    setCategory(nextCat);
-                    const found = activeCategories.find((c) => c.name === nextCat);
-                    setSubcategory(found?.subcategories?.[0] || '');
-                  }}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-semibold text-slate-900 dark:text-white"
-                >
-                  {activeCategories.map((c) => (
-                    <option key={c.id} value={c.name}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+            <div className="space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Category
+                  </label>
+                  <select
+                    value={category}
+                    onChange={(e) => {
+                      const nextCat = e.target.value;
+                      setCategory(nextCat);
+                      const found = activeCategories.find((c) => c.name === nextCat);
+                      setSubcategory(found?.subcategories?.[0] || '');
+                    }}
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-semibold text-slate-900 dark:text-white"
+                  >
+                    {activeCategories.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Account / Payment Method
+                  </label>
+                  <select
+                    value={paymentMethod}
+                    onChange={(e) => setPaymentMethod(e.target.value)}
+                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-semibold text-slate-900 dark:text-white"
+                  >
+                    {methodOptions.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
-                  Account
-                </label>
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value)}
-                  className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 text-sm font-semibold text-slate-900 dark:text-white"
-                >
-                  {methodOptions.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {isNonAccountPaymentMethod(paymentMethod) && (
+                <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-3 py-1.5">
+                  Paid directly — does not affect Cash or Bank balances
+                </p>
+              )}
             </div>
           )}
 

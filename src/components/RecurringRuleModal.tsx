@@ -3,8 +3,10 @@ import { ArrowDownLeft, ArrowUpRight, CalendarClock, Check, Repeat, Share2, Tras
 import { generateOccurrenceDatesForRule, getRuleHorizonEndDate } from '../services/ledgerService';
 import {
   DEFAULT_CATEGORIES,
+  DIRECT_THIRD_PARTY_METHOD,
   PAYMENT_METHODS,
   VALIDATION_LIMITS,
+  isNonAccountPaymentMethod,
   type CategoryType,
   type RecurringFrequency,
   type RecurringRule,
@@ -90,7 +92,7 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
     const list: string[] = [];
     const pushUnique = (raw?: string) => {
       const clean = (raw || '').trim();
-      if (!clean) return;
+      if (!clean || isNonAccountPaymentMethod(clean)) return;
       const key = clean.toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
@@ -99,6 +101,14 @@ export const RecurringRuleModal: React.FC<RecurringRuleModalProps> = ({
     for (const acc of accountNames || []) pushUnique(acc);
     for (const m of PAYMENT_METHODS) pushUnique(m);
     if (editingRule?.paymentMethod) pushUnique(editingRule.paymentMethod);
+    if (
+      editingRule?.paymentMethod &&
+      isNonAccountPaymentMethod(editingRule.paymentMethod) &&
+      editingRule.paymentMethod.trim().toLowerCase() !== DIRECT_THIRD_PARTY_METHOD.toLowerCase()
+    ) {
+      list.push(editingRule.paymentMethod.trim());
+    }
+    list.push(DIRECT_THIRD_PARTY_METHOD);
     return list;
   }, [accountNames, editingRule]);
 

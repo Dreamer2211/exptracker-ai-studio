@@ -14,7 +14,12 @@ import {
   X,
 } from 'lucide-react';
 import { useAppPreferences } from '../contexts/AppPreferencesContext';
-import type { AttachmentRecord, LedgerEntry, TransactionType } from '../types';
+import {
+  isNonAccountPaymentMethod,
+  type AttachmentRecord,
+  type LedgerEntry,
+  type TransactionType,
+} from '../types';
 import { formatCurrency, formatDateHeading, formatSignedCurrency, getTodayISO } from '../utils/formatters';
 
 export interface TransactionFilterIntent {
@@ -475,9 +480,18 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                           : entry.description || '—'}
                       </td>
                       <td className="py-3 px-3 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                        {isTransfer
-                          ? `${entry.paymentMethod} → ${entry.transferToAccount || '—'}`
-                          : entry.paymentMethod}
+                        {isTransfer ? (
+                          `${entry.paymentMethod} → ${entry.transferToAccount || '—'}`
+                        ) : isNonAccountPaymentMethod(entry.paymentMethod) ? (
+                          <span
+                            title="Paid directly — does not affect Cash or Bank balances"
+                            className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                          >
+                            {entry.paymentMethod}
+                          </span>
+                        ) : (
+                          entry.paymentMethod
+                        )}
                       </td>
                       <td className="py-3 px-3 text-xs font-semibold whitespace-nowrap">
                         <span
@@ -618,9 +632,21 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                       <p className="text-sm font-bold text-slate-900 dark:text-white mt-0.5 truncate">
                         {displayTitle}
                       </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                        {displayMeta}
-                      </p>
+                      {!isTransfer && isNonAccountPaymentMethod(entry.paymentMethod) ? (
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                          <span className="truncate">{catLabel}</span>
+                          <span
+                            title="Paid directly — does not affect Cash or Bank balances"
+                            className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-700 dark:text-slate-300"
+                          >
+                            {entry.paymentMethod}
+                          </span>
+                        </div>
+                      ) : (
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                          {displayMeta}
+                        </p>
+                      )}
                     </div>
 
                     <div className="text-right shrink-0">

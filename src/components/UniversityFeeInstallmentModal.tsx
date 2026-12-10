@@ -11,8 +11,10 @@ import {
 import { useAppPreferences } from '../contexts/AppPreferencesContext';
 import { generateClientUUID } from '../services/offlineDb';
 import {
+  DIRECT_THIRD_PARTY_METHOD,
   PAYMENT_METHODS,
   VALIDATION_LIMITS,
+  isNonAccountPaymentMethod,
   type AttachmentRecord,
   type UniversityFeeEntry,
   type UniversityFeeInstallment,
@@ -69,18 +71,27 @@ export const UniversityFeeInstallmentModal: React.FC<UniversityFeeInstallmentMod
   const methodOptions = useMemo(() => {
     const list: string[] = [];
     const seen = new Set<string>();
-    const push = (val?: string) => {
+    const pushAccount = (val?: string) => {
       const clean = (val || '').trim();
-      if (!clean) return;
+      if (!clean || isNonAccountPaymentMethod(clean)) return;
       const key = clean.toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
       list.push(clean);
     };
-    for (const a of accountNames) push(a);
-    for (const m of PAYMENT_METHODS) push(m);
-    if (editingInstallment?.paymentMethod) push(editingInstallment.paymentMethod);
-    if (parentFee?.paymentMethod) push(parentFee.paymentMethod);
+    for (const a of accountNames) pushAccount(a);
+    for (const m of PAYMENT_METHODS) pushAccount(m);
+    if (editingInstallment?.paymentMethod) pushAccount(editingInstallment.paymentMethod);
+    if (parentFee?.paymentMethod) pushAccount(parentFee.paymentMethod);
+    if (
+      editingInstallment?.paymentMethod &&
+      isNonAccountPaymentMethod(editingInstallment.paymentMethod) &&
+      editingInstallment.paymentMethod.trim().toLowerCase() !==
+        DIRECT_THIRD_PARTY_METHOD.toLowerCase()
+    ) {
+      list.push(editingInstallment.paymentMethod.trim());
+    }
+    list.push(DIRECT_THIRD_PARTY_METHOD);
     return list;
   }, [accountNames, editingInstallment, parentFee]);
 
@@ -393,6 +404,18 @@ export const UniversityFeeInstallmentModal: React.FC<UniversityFeeInstallmentMod
             </div>
           </div>
 
+          <p
+            className={`text-[11px] leading-snug ${
+              isNonAccountPaymentMethod(paymentMethod)
+                ? 'font-semibold text-slate-700 dark:text-slate-200 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-3 py-2'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {isNonAccountPaymentMethod(paymentMethod)
+              ? 'Paid directly — does not affect Cash or Bank balances (still updates Uni Fee paid progress).'
+              : 'Need no Cash or Bank balance change? Select "Direct / Third-Party" at the bottom.'}
+          </p>
+
           {/* Installment Receipt Photo */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -496,7 +519,9 @@ export const UniversityFeeInstallmentModal: React.FC<UniversityFeeInstallmentMod
                 Log as Education expense in Transactions
               </p>
               <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                Deducts from {paymentMethod || 'selected wallet'} on {date || 'payment date'}
+                {isNonAccountPaymentMethod(paymentMethod)
+                  ? `Logs Education expense on ${date || 'payment date'} without touching Cash or Bank balances`
+                  : `Deducts from ${paymentMethod || 'selected wallet'} on ${date || 'payment date'}`}
               </p>
             </div>
             <input

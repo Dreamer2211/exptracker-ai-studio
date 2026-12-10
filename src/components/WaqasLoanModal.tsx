@@ -1,10 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Check, Trash2, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDownLeft, ArrowUpRight, Check, Info, Trash2, X } from 'lucide-react';
 import {
+  DEFAULT_CATEGORIES,
+  DIRECT_THIRD_PARTY_METHOD,
   LOAN_PURPOSE_SUGGESTIONS,
   PAYMENT_METHODS,
   VALIDATION_LIMITS,
+  isNonAccountPaymentMethod,
   type LoanEntryType,
+  type UserCategory,
+  type WaqasLoanCompanionExpense,
   type WaqasLoanEntry,
   type WaqasLoanInput,
 } from '../types';
@@ -15,9 +20,14 @@ interface WaqasLoanModalProps {
   editingLoan: WaqasLoanEntry | null;
   suggestedCode: string;
   accountNames?: string[];
+  categories?: UserCategory[];
   defaultPaymentMethod?: string;
   onClose: () => void;
-  onSave: (input: WaqasLoanInput, existingId?: string) => Promise<void>;
+  onSave: (
+    input: WaqasLoanInput,
+    existingId?: string,
+    companionExpense?: WaqasLoanCompanionExpense | null
+  ) => Promise<void>;
   onDelete?: (loan: WaqasLoanEntry) => Promise<void>;
 }
 
@@ -26,6 +36,7 @@ export const WaqasLoanModal: React.FC<WaqasLoanModalProps> = ({
   editingLoan,
   suggestedCode,
   accountNames,
+  categories,
   defaultPaymentMethod,
   onClose,
   onSave,
@@ -38,16 +49,78 @@ export const WaqasLoanModal: React.FC<WaqasLoanModalProps> = ({
   const [date, setDate] = useState(getTodayISO());
   const [paymentMethod, setPaymentMethod] = useState<string>(PAYMENT_METHODS[0]);
   const [description, setDescription] = useState('');
+  const [logMatchingExpense, setLogMatchingExpense] = useState(false);
+  const [expenseCategory, setExpenseCategory] = useState<string>('Utilities & Bills');
+  const [expenseSubcategory, setExpenseSubcategory] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const expenseCategories = useMemo(() => {
+    const custom = (categories || [])
+      .filter((c) => c.type === 'expense')
+      .map((c) => ({ name: c.name, subcategories: c.subcategories || [] }));
+    if (custom.length > 0) return custom;
+    return DEFAULT_CATEGORIES.filter((c) => c.type === 'expense').map((c) => ({
+      name: c.name,
+      subcategories: c.subcategories || [],
+    }));
+  }, [categories]);
+
+  const guessExpenseSelection = useCallback(
+    (purposeText: string, notesText: string): { category: string; subcategory: string } => {
+      const hay = `${purposeText} ${notesText}`.toLowerCase();
+      const findCat = (matchers: string[]) =>
+        expenseCategories.find((c) => {
+          const lower = c.name.toLowerCase();
+          return matchers.some((m) => lower.includes(m));
+        });
+
+      let chosen =
+        (/\b(internet|wifi|wi-fi|jazz|zong|telenor|ufone|package|data|load|recharge|bill|electric|wapda|iesco|gas|water|utility|utilities)\b/.test(
+          hay
+        ) &&
+          findCat(['util', 'bill'])) ||
+        (/\b(food|canteen|tea|chai|snack|lunch|dinner|breakfast|meal|mess|restaurant)\b/.test(
+          hay
+        ) &&
+          findCat(['food', 'dining'])) ||
+        (/\b(bus|van|travel|fuel|petrol|rickshaw|indrive|bykea|fare|shuttle)\b/.test(hay) &&
+          findCat(['travel', 'transport'])) ||
+        (/\b(fee|tuition|challan|book|stationery|photocopy|exam|university|uni)\b/.test(hay) &&
+          findCat(['education'])) ||
+        (/\b(rent|hostel|room|maintenance)\b/.test(hay) && findCat(['housing', 'rent'])) ||
+        findCat(['other']) ||
+        expenseCategories[0];
+
+      if (!chosen) {
+        return { category: 'Other', subcategory: '' };
+      }
+
+      const subs = chosen.subcategories || [];
+      let sub = subs[0] || '';
+      if (/internet|wifi|wi-fi|broadband|fiber/.test(hay)) {
+        sub =
+          subs.find((s) => /internet|wi-fi|wifi/.test(s.toLowerCase())) ||
+          subs.find((s) => /mobile|data/.test(s.toLowerCase())) ||
+          sub;
+      } else if (/jazz|zong|telenor|ufone|mobile|load|data|package/.test(hay)) {
+        sub =
+          subs.find((s) => /mobile|load|data/.test(s.toLowerCase())) ||
+          subs.find((s) => /internet|wi-fi|wifi/.test(s.toLowerCase())) ||
+          sub;
+      }
+      return { category: chosen.name, subcategory: sub };
+    },
+    [expenseCategories]
+  );
 
   const methodOptions = useMemo(() => {
     const seen = new Set<string>();
     const list: string[] = [];
     const pushUnique = (raw?: string) => {
       const clean = (raw || '').trim();
-      if (!clean) return;
+      if (!clean || isNonAccountPaymentMethod(clean)) return;
       const key = clean.toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
@@ -55,12 +128,30 @@ export const WaqasLoanModal: React.FC<WaqasLoanModalProps> = ({
     };
     for (const acc of accountNames || []) pushUnique(acc);
     for (const m of PAYMENT_METHODS) pushUnique(m);
-    if (editingLoan?.paymentMethod) pushUnique(editingLoan.paymentMethod);
-    if (defaultPaymentMethod) pushUnique(defaultPaymentMethod);
+    if (editingLoan?.paymentMethod && !isNonAccountPaymentMethod(editingLoan.paymentMethod)) {
+      pushUnique(editingLoan.paymentMethod);
+    }
+    if (defaultPaymentMethod && !isNonAccountPaymentMethod(defaultPaymentMethod)) {
+      pushUnique(defaultPaymentMethod);
+    }
+    if (
+      editingLoan?.paymentMethod &&
+      isNonAccountPaymentMethod(editingLoan.paymentMethod) &&
+      editingLoan.paymentMethod.trim().toLowerCase() !== DIRECT_THIRD_PARTY_METHOD.toLowerCase()
+    ) {
+      list.push(editingLoan.paymentMethod.trim());
+    }
+    list.push(DIRECT_THIRD_PARTY_METHOD);
     return list;
   }, [accountNames, editingLoan, defaultPaymentMethod]);
 
+  const activeExpenseSubcategories = useMemo(() => {
+    const match = expenseCategories.find((c) => c.name === expenseCategory);
+    return match?.subcategories || [];
+  }, [expenseCategories, expenseCategory]);
+
   const initializedKeyRef = useRef<string | null>(null);
+  const expenseCatTouchedRef = useRef(false);
 
   useEffect(() => {
     if (!isOpen) {
@@ -76,10 +167,12 @@ export const WaqasLoanModal: React.FC<WaqasLoanModalProps> = ({
       return;
     }
     initializedKeyRef.current = sessionKey;
+    expenseCatTouchedRef.current = false;
 
     setErrorMsg(null);
     setConfirmingDelete(false);
     setSubmitting(false);
+    setLogMatchingExpense(false);
 
     if (editingLoan) {
       setEntryType(editingLoan.entryType);
@@ -89,18 +182,43 @@ export const WaqasLoanModal: React.FC<WaqasLoanModalProps> = ({
       setDate(editingLoan.date);
       setPaymentMethod(editingLoan.paymentMethod);
       setDescription(editingLoan.description || '');
+      const guessed = guessExpenseSelection(editingLoan.purpose, editingLoan.description || '');
+      setExpenseCategory(guessed.category);
+      setExpenseSubcategory(guessed.subcategory);
     } else {
+      const initialPurpose = LOAN_PURPOSE_SUGGESTIONS[0];
       setEntryType('repayment');
       setLoanCode(suggestedCode);
       setAmountStr('');
-      setPurpose(LOAN_PURPOSE_SUGGESTIONS[0]);
+      setPurpose(initialPurpose);
       setDate(getTodayISO());
       setPaymentMethod(defaultPaymentMethod || methodOptions[0] || PAYMENT_METHODS[0]);
       setDescription('');
+      const guessed = guessExpenseSelection(initialPurpose, '');
+      setExpenseCategory(guessed.category);
+      setExpenseSubcategory(guessed.subcategory);
     }
-  }, [isOpen, editingLoan, suggestedCode, defaultPaymentMethod, methodOptions]);
+  }, [
+    isOpen,
+    editingLoan,
+    suggestedCode,
+    defaultPaymentMethod,
+    methodOptions,
+    guessExpenseSelection,
+  ]);
+
+  useEffect(() => {
+    if (!isOpen || editingLoan || expenseCatTouchedRef.current) return;
+    const guessed = guessExpenseSelection(purpose, description);
+    setExpenseCategory(guessed.category);
+    setExpenseSubcategory(guessed.subcategory);
+  }, [isOpen, editingLoan, purpose, description, guessExpenseSelection]);
 
   if (!isOpen) return null;
+
+  const isDirectPayment = isNonAccountPaymentMethod(paymentMethod);
+  const showCompanionExpenseOption =
+    !editingLoan && entryType === 'repayment' && isDirectPayment;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,6 +236,14 @@ export const WaqasLoanModal: React.FC<WaqasLoanModalProps> = ({
       return;
     }
 
+    const companionPayload: WaqasLoanCompanionExpense | null =
+      showCompanionExpenseOption && logMatchingExpense && expenseCategory.trim()
+        ? {
+            category: expenseCategory.trim(),
+            subcategory: expenseSubcategory.trim(),
+          }
+        : null;
+
     setSubmitting(true);
     try {
       await onSave(
@@ -130,7 +256,8 @@ export const WaqasLoanModal: React.FC<WaqasLoanModalProps> = ({
           paymentMethod,
           description: description.trim().slice(0, VALIDATION_LIMITS.DESCRIPTION_MAX),
         },
-        editingLoan?.id
+        editingLoan?.id,
+        companionPayload
       );
       onClose();
     } catch (err) {
@@ -335,6 +462,107 @@ export const WaqasLoanModal: React.FC<WaqasLoanModalProps> = ({
               </select>
             </div>
           </div>
+
+          {isDirectPayment && (
+            <div className="flex items-start gap-2 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 px-3 py-2 text-[11px] text-slate-600 dark:text-slate-300">
+              <Info className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0 mt-0.5" />
+              <span>
+                <strong>Direct / Third-Party:</strong> Paid directly — does not affect Cash or Bank balances (still updates the Waqas Loan balance).
+              </span>
+            </div>
+          )}
+
+          {showCompanionExpenseOption && (
+            <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 p-3.5 space-y-3">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={logMatchingExpense}
+                  onChange={(e) => setLogMatchingExpense(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-600 cursor-pointer"
+                />
+                <div className="text-xs leading-snug">
+                  <span className="font-bold text-slate-900 dark:text-white block">
+                    Also log matching expense in Transactions (No account impact)
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Adds a matching expense under {expenseCategory} using Direct / Third-Party without changing Cash or Bank balances.
+                  </span>
+                </div>
+              </label>
+
+              {logMatchingExpense && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-slate-200/70 dark:border-slate-700">
+                  <div>
+                    <label
+                      htmlFor="loan-companion-cat"
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1"
+                    >
+                      Transaction Category
+                    </label>
+                    <select
+                      id="loan-companion-cat"
+                      value={expenseCategory}
+                      onChange={(e) => {
+                        expenseCatTouchedRef.current = true;
+                        const nextCat = e.target.value;
+                        setExpenseCategory(nextCat);
+                        const found = expenseCategories.find((c) => c.name === nextCat);
+                        setExpenseSubcategory(found?.subcategories[0] || '');
+                      }}
+                      className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
+                    >
+                      {expenseCategories.map((c) => (
+                        <option key={c.name} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="loan-companion-sub"
+                      className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1"
+                    >
+                      Subcategory
+                    </label>
+                    {activeExpenseSubcategories.length > 0 ? (
+                      <select
+                        id="loan-companion-sub"
+                        value={expenseSubcategory}
+                        onChange={(e) => {
+                          expenseCatTouchedRef.current = true;
+                          setExpenseSubcategory(e.target.value);
+                        }}
+                        className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-medium text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
+                      >
+                        <option value="">None</option>
+                        {activeExpenseSubcategories.map((sub) => (
+                          <option key={sub} value={sub}>
+                            {sub}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id="loan-companion-sub"
+                        type="text"
+                        maxLength={VALIDATION_LIMITS.SUBCATEGORY_MAX}
+                        value={expenseSubcategory}
+                        onChange={(e) => {
+                          expenseCatTouchedRef.current = true;
+                          setExpenseSubcategory(e.target.value);
+                        }}
+                        placeholder="Optional subcategory"
+                        className="w-full min-h-[40px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           <div>
             <div className="flex items-center justify-between mb-1.5">

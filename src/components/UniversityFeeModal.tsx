@@ -17,8 +17,10 @@ import {
 import {
   DEFAULT_UNIVERSITY_FEE_HEADS,
   DEFAULT_UNIVERSITY_SEMESTERS,
+  DIRECT_THIRD_PARTY_METHOD,
   PAYMENT_METHODS,
   VALIDATION_LIMITS,
+  isNonAccountPaymentMethod,
   type AttachmentRecord,
   type UniversityFeeEntry,
   type UniversityFeeInput,
@@ -96,17 +98,25 @@ export const UniversityFeeModal: React.FC<UniversityFeeModalProps> = ({
   const methodOptions = useMemo(() => {
     const list: string[] = [];
     const seen = new Set<string>();
-    const push = (val?: string) => {
+    const pushAccount = (val?: string) => {
       const clean = (val || '').trim();
-      if (!clean) return;
+      if (!clean || isNonAccountPaymentMethod(clean)) return;
       const key = clean.toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
       list.push(clean);
     };
-    for (const a of accountNames) push(a);
-    for (const m of PAYMENT_METHODS) push(m);
-    if (editingFee?.paymentMethod) push(editingFee.paymentMethod);
+    for (const a of accountNames) pushAccount(a);
+    for (const m of PAYMENT_METHODS) pushAccount(m);
+    if (editingFee?.paymentMethod) pushAccount(editingFee.paymentMethod);
+    if (
+      editingFee?.paymentMethod &&
+      isNonAccountPaymentMethod(editingFee.paymentMethod) &&
+      editingFee.paymentMethod.trim().toLowerCase() !== DIRECT_THIRD_PARTY_METHOD.toLowerCase()
+    ) {
+      list.push(editingFee.paymentMethod.trim());
+    }
+    list.push(DIRECT_THIRD_PARTY_METHOD);
     return list;
   }, [accountNames, editingFee]);
 
@@ -683,6 +693,12 @@ export const UniversityFeeModal: React.FC<UniversityFeeModalProps> = ({
             </div>
           </div>
 
+          {isNonAccountPaymentMethod(paymentMethod) && (
+            <p className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-3 py-2">
+              Paid directly — does not affect Cash or Bank balances
+            </p>
+          )}
+
           {/* Challan Photo Attachment */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 p-3.5 space-y-2.5">
             <div className="flex items-center justify-between gap-2">
@@ -780,7 +796,9 @@ export const UniversityFeeModal: React.FC<UniversityFeeModalProps> = ({
                 Log installment payments as Education expense
               </p>
               <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                Each installment creates its own wallet expense on its payment date
+                {isNonAccountPaymentMethod(paymentMethod)
+                  ? 'Logs Education expense directly — does not affect Cash or Bank balances'
+                  : 'Each installment creates its own wallet expense on its payment date'}
               </p>
             </div>
             <input

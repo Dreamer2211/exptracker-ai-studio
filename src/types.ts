@@ -110,6 +110,11 @@ export interface WaqasLoanInput {
   description: string;
 }
 
+export interface WaqasLoanCompanionExpense {
+  category: string;
+  subcategory: string;
+}
+
 export interface UniversityFeeInstallment {
   id: string;
   installmentLabel: string;
@@ -514,6 +519,18 @@ export const PAYMENT_METHODS = [
   'Raast / Instant Pay',
   'Check',
 ] as const;
+
+export const DIRECT_THIRD_PARTY_METHOD = 'Direct / Third-Party';
+
+export function isNonAccountPaymentMethod(method?: string | null): boolean {
+  const key = (method || '').trim().toLowerCase();
+  return (
+    key === 'direct / third-party' ||
+    key === 'direct to university' ||
+    key === 'direct / no account' ||
+    key === 'third-party'
+  );
+}
 
 export const DEFAULT_ACCOUNTS: Array<{
   name: string;

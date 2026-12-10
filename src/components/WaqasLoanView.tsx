@@ -12,7 +12,11 @@ import {
 } from 'lucide-react';
 import { useAppPreferences } from '../contexts/AppPreferencesContext';
 import { computeWaqasLoanLedger } from '../services/ledgerService';
-import type { LoanEntryType, WaqasLoanEntry } from '../types';
+import {
+  isNonAccountPaymentMethod,
+  type LoanEntryType,
+  type WaqasLoanEntry,
+} from '../types';
 import { formatCurrency, formatDateHeading } from '../utils/formatters';
 
 interface WaqasLoanViewProps {
@@ -297,7 +301,16 @@ export const WaqasLoanView: React.FC<WaqasLoanViewProps> = ({
                           {row.description || '—'}
                         </td>
                         <td className="py-3 px-3 text-xs text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                          {row.paymentMethod}
+                          {isNonAccountPaymentMethod(row.paymentMethod) ? (
+                            <span
+                              title="Paid directly — does not affect Cash or Bank balances"
+                              className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-300"
+                            >
+                              {row.paymentMethod}
+                            </span>
+                          ) : (
+                            row.paymentMethod
+                          )}
                         </td>
                         <td
                           className={`py-3 px-3 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
@@ -395,7 +408,18 @@ export const WaqasLoanView: React.FC<WaqasLoanViewProps> = ({
                             {row.description}
                           </p>
                         )}
-                        <p className="text-xs text-slate-400 mt-1 truncate">{row.paymentMethod}</p>
+                        {isNonAccountPaymentMethod(row.paymentMethod) ? (
+                          <div className="mt-1">
+                            <span
+                              title="Paid directly — does not affect Cash or Bank balances"
+                              className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-semibold text-slate-700 dark:text-slate-300"
+                            >
+                              {row.paymentMethod}
+                            </span>
+                          </div>
+                        ) : (
+                          <p className="text-xs text-slate-400 mt-1 truncate">{row.paymentMethod}</p>
+                        )}
                       </div>
 
                       <div className="text-right shrink-0">

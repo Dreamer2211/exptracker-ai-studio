@@ -22,6 +22,7 @@ import {
   DEFAULT_UNIVERSITY_FEE_HEADS,
   DEFAULT_UNIVERSITY_FEE_SETTINGS,
   VALIDATION_LIMITS,
+  isNonAccountPaymentMethod,
   type AccountSummary,
   type AccountType,
   type AttachmentParentType,
@@ -340,6 +341,9 @@ export function validateAndNormalizeEntryInput(
     }
     if (transferToAccount.toLowerCase() === paymentMethod.toLowerCase()) {
       throw new Error('Source and destination accounts cannot be the same.');
+    }
+    if (isNonAccountPaymentMethod(paymentMethod) || isNonAccountPaymentMethod(transferToAccount)) {
+      throw new Error('Transfers must be between personal Cash or Bank accounts.');
     }
     category = 'Transfer';
     subcategory = formatTransferRouteLabel(paymentMethod, transferToAccount);
@@ -2064,7 +2068,7 @@ export function computeAccountSummaries(
 
   for (const acc of accounts) {
     const key = acc.name.trim().toLowerCase();
-    if (!key) continue;
+    if (!key || isNonAccountPaymentMethod(acc.name)) continue;
     byKey.set(key, {
       id: acc.id,
       name: acc.name.trim(),
@@ -2087,7 +2091,7 @@ export function computeAccountSummaries(
     const clean = (rawMethod || '').trim();
     if (!clean) return null;
     const key = clean.toLowerCase();
-    if (key === 'direct to university' || key === 'direct / no account') {
+    if (isNonAccountPaymentMethod(clean)) {
       return null;
     }
     const existing = byKey.get(key);

@@ -19,8 +19,10 @@ import { evaluateEntryBudgetImpact } from '../services/budgetAlertService';
 import { extractCustomTransferNote } from '../services/ledgerService';
 import {
   DEFAULT_CATEGORIES,
+  DIRECT_THIRD_PARTY_METHOD,
   PAYMENT_METHODS,
   VALIDATION_LIMITS,
+  isNonAccountPaymentMethod,
   type AttachmentRecord,
   type EntryInput,
   type LedgerEntry,
@@ -130,12 +132,12 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
     [activeCategoryObj]
   );
 
-  const methodOptions = useMemo(() => {
+  const accountMethodOptions = useMemo(() => {
     const seen = new Set<string>();
     const list: string[] = [];
     const pushUnique = (raw?: string) => {
       const clean = (raw || '').trim();
-      if (!clean) return;
+      if (!clean || isNonAccountPaymentMethod(clean)) return;
       const key = clean.toLowerCase();
       if (seen.has(key)) return;
       seen.add(key);
@@ -150,6 +152,25 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
     if (defaultPaymentMethod) pushUnique(defaultPaymentMethod);
     return list;
   }, [accountNames, editingEntry, duplicateFrom, defaultPaymentMethod]);
+
+  const methodOptions = useMemo(() => {
+    const list = [...accountMethodOptions];
+    const seen = new Set(list.map((m) => m.toLowerCase()));
+    const pushIfNonStandard = (raw?: string) => {
+      const clean = (raw || '').trim();
+      if (!clean) return;
+      if (clean.toLowerCase() === DIRECT_THIRD_PARTY_METHOD.toLowerCase()) return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      list.push(clean);
+    };
+    pushIfNonStandard(editingEntry?.paymentMethod);
+    pushIfNonStandard(duplicateFrom?.paymentMethod);
+    pushIfNonStandard(defaultPaymentMethod);
+    list.push(DIRECT_THIRD_PARTY_METHOD);
+    return list;
+  }, [accountMethodOptions, editingEntry, duplicateFrom, defaultPaymentMethod]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -233,12 +254,18 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
         setDate(today.startsWith(defaultMonthKey) ? today : `${defaultMonthKey}-01`);
         setExistingAttachmentId('');
       }
-      setPaymentMethod(sourceEntry.paymentMethod || methodOptions[0] || PAYMENT_METHODS[0] || 'Cash');
-      const safeFrom = (sourceEntry.paymentMethod || '').trim() || methodOptions[0] || PAYMENT_METHODS[0] || 'Cash';
+      setPaymentMethod(sourceEntry.paymentMethod || accountMethodOptions[0] || PAYMENT_METHODS[0] || 'Cash');
+      const safeFrom =
+        accountMethodOptions.find(
+          (m) => m.toLowerCase() === (sourceEntry.paymentMethod || '').trim().toLowerCase()
+        ) ||
+        accountMethodOptions[0] ||
+        PAYMENT_METHODS[0] ||
+        'Cash';
       const defaultDest =
         (sourceEntry.transferToAccount || '').trim() ||
-        methodOptions.find((m) => m.toLowerCase() !== safeFrom.toLowerCase()) ||
-        methodOptions[1] ||
+        accountMethodOptions.find((m) => m.toLowerCase() !== safeFrom.toLowerCase()) ||
+        accountMethodOptions[1] ||
         '';
       setTransferToAccount(defaultDest);
       setDescription(
@@ -262,17 +289,20 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
       setCustomSubcategory('');
       const today = getTodayISO();
       setDate(today.startsWith(defaultMonthKey) ? today : `${defaultMonthKey}-01`);
-      const initialFrom = defaultPaymentMethod || methodOptions[0] || PAYMENT_METHODS[0] || 'Cash';
+      const initialFrom = defaultPaymentMethod || accountMethodOptions[0] || PAYMENT_METHODS[0] || 'Cash';
       setPaymentMethod(initialFrom);
+      const safeTransferFrom = isNonAccountPaymentMethod(initialFrom)
+        ? accountMethodOptions[0] || PAYMENT_METHODS[0] || 'Cash'
+        : initialFrom;
       const initialTo =
-        methodOptions.find((m) => m.toLowerCase() !== initialFrom.toLowerCase()) ||
-        methodOptions[1] ||
+        accountMethodOptions.find((m) => m.toLowerCase() !== safeTransferFrom.toLowerCase()) ||
+        accountMethodOptions[1] ||
         '';
       setTransferToAccount(initialTo);
       setDescription('');
       setExistingAttachmentId('');
     }
-  }, [isOpen, editingEntry, duplicateFrom, suggestedTxCode, defaultMonthKey, defaultPaymentMethod, methodOptions, categories]);
+  }, [isOpen, editingEntry, duplicateFrom, suggestedTxCode, defaultMonthKey, defaultPaymentMethod, accountMethodOptions, categories]);
 
   const resolvedExpenseCategory =
     type === 'expense'
@@ -338,8 +368,8 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
       setRepeatEnabled(false);
       setIncludeInShare(false);
       const safeFrom =
-        methodOptions.find((m) => m.toLowerCase() === (paymentMethod || '').trim().toLowerCase()) ||
-        methodOptions[0] ||
+        accountMethodOptions.find((m) => m.toLowerCase() === (paymentMethod || '').trim().toLowerCase()) ||
+        accountMethodOptions[0] ||
         PAYMENT_METHODS[0] ||
         'Cash';
       if (safeFrom !== paymentMethod) {
@@ -348,9 +378,9 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
       const hasValidDest =
         Boolean(transferToAccount) &&
         transferToAccount.trim().toLowerCase() !== safeFrom.toLowerCase() &&
-        methodOptions.some((m) => m.toLowerCase() === transferToAccount.trim().toLowerCase());
+        accountMethodOptions.some((m) => m.toLowerCase() === transferToAccount.trim().toLowerCase());
       if (!hasValidDest) {
-        const alt = methodOptions.find((m) => m.toLowerCase() !== safeFrom.toLowerCase()) || '';
+        const alt = accountMethodOptions.find((m) => m.toLowerCase() !== safeFrom.toLowerCase()) || '';
         setTransferToAccount(alt);
       }
       return;
@@ -714,7 +744,7 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
                       const nextFrom = e.target.value;
                       setPaymentMethod(nextFrom);
                       if (transferToAccount.toLowerCase() === nextFrom.toLowerCase()) {
-                        const alt = methodOptions.find(
+                        const alt = accountMethodOptions.find(
                           (m) => m.toLowerCase() !== nextFrom.toLowerCase()
                         );
                         setTransferToAccount(alt || '');
@@ -722,7 +752,7 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
                     }}
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-sm font-medium text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
                   >
-                    {methodOptions.map((m) => (
+                    {accountMethodOptions.map((m) => (
                       <option key={m} value={m}>
                         {m}
                       </option>
@@ -740,7 +770,7 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
                     onChange={(e) => setTransferToAccount(e.target.value)}
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3.5 text-sm font-medium text-slate-900 dark:text-white focus:border-teal-600 focus:outline-none"
                   >
-                    {methodOptions.map((m) => (
+                    {accountMethodOptions.map((m) => (
                       <option key={m} value={m}>
                         {m}
                       </option>
@@ -904,6 +934,18 @@ export const EntrySheetModal: React.FC<EntrySheetModalProps> = ({
                   </select>
                 </div>
               </div>
+
+              <p
+                className={`text-[11px] leading-snug ${
+                  isNonAccountPaymentMethod(paymentMethod)
+                    ? 'font-semibold text-slate-700 dark:text-slate-200 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 px-3 py-2'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {isNonAccountPaymentMethod(paymentMethod)
+                  ? 'Paid directly — does not affect Cash or Bank balances (still counts toward category totals).'
+                  : 'Need no Cash or Bank balance change? Select "Direct / Third-Party" in Payment Method.'}
+              </p>
             </>
           )}
 
