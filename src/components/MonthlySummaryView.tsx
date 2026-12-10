@@ -5,20 +5,17 @@ import {
   ArrowDownLeft,
   ArrowRight,
   ArrowUpRight,
-  Building2,
   Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
-  CreditCard,
   HandCoins,
   Landmark,
   Pencil,
   Plus,
   Scale,
-  Smartphone,
   Tag,
   Wallet,
   X,
@@ -28,18 +25,19 @@ import { useAppPreferences } from '../contexts/AppPreferencesContext';
 import { computeCategoryBudgetAlerts } from '../services/budgetAlertService';
 import type {
   AccountSummary,
-  AccountType,
   CategoryType,
   LedgerEntry,
   MonthlyConfig,
   UserCategory,
 } from '../types';
+import { getAccountBrandTheme } from '../utils/accountBrandTheme';
 import {
   formatCurrency,
   formatMonthLabel,
   getCurrentMonthKey,
   shiftMonthKey,
 } from '../utils/formatters';
+import { AccountBrandLogo } from './AccountBrandLogo';
 import { BudgetAlertsPanel } from './BudgetAlertsPanel';
 
 interface MonthlySummaryViewProps {
@@ -75,14 +73,6 @@ interface MonthlySummaryViewProps {
 }
 
 type BudgetFilterTab = 'active' | 'budgeted' | 'over' | 'all';
-
-function SummaryAccountIcon({ type }: { type: AccountType }) {
-  if (type === 'mobile_wallet') return <Smartphone className="w-4 h-4" />;
-  if (type === 'bank') return <Landmark className="w-4 h-4" />;
-  if (type === 'card') return <CreditCard className="w-4 h-4" />;
-  if (type === 'cash') return <Wallet className="w-4 h-4" />;
-  return <Building2 className="w-4 h-4" />;
-}
 
 interface SubcategorySpend {
   name: string;
@@ -127,7 +117,8 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
   onOpenLoanTab,
   budgetAlertsEnabled = true,
 }) => {
-  const { maskBalances } = useAppPreferences();
+  const { maskBalances, theme } = useAppPreferences();
+  const isDark = theme === 'dark';
   const prefersReducedMotion = useReducedMotion();
   const shouldMask = (!readOnly || viewerMode) && maskBalances;
   const fmt = (amount: number) => (shouldMask ? 'Rs. •••••' : formatCurrency(amount, currency));
@@ -1629,38 +1620,54 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
           <div className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
             {accountSummaries.slice(0, 8).map((acc) => {
               const totalCount = acc.transactionCount + acc.loanCount;
+              const brand = getAccountBrandTheme(acc.name, acc.accountType);
               return (
                 <button
                   key={acc.id || acc.name}
                   type="button"
                   onClick={() => onSelectAccount?.(acc.name)}
-                  className="w-full min-w-0 text-left rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 hover:bg-teal-50/50 dark:hover:bg-teal-950/30 hover:border-teal-300 dark:hover:border-teal-700 px-3.5 py-3 transition-colors cursor-pointer group"
+                  style={{ borderColor: isDark ? brand.borderDark : brand.borderLight }}
+                  className="w-full min-w-0 text-left rounded-2xl border bg-white dark:bg-slate-900 hover:shadow-sm transition-all cursor-pointer group overflow-hidden flex flex-col"
                 >
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <div className="w-7 h-7 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-teal-700 dark:text-teal-400 flex items-center justify-center shrink-0">
-                      <SummaryAccountIcon type={acc.accountType} />
+                  <div
+                    className="h-[3px] w-full shrink-0"
+                    style={{ background: brand.topBarBackground }}
+                    aria-hidden="true"
+                  />
+                  <div
+                    className="px-3.5 py-2.5 border-b border-slate-100/80 dark:border-slate-800/80 flex items-center justify-between gap-2 min-w-0"
+                    style={{ backgroundColor: isDark ? brand.headerTintDark : brand.headerTintLight }}
+                  >
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <AccountBrandLogo
+                        accountName={acc.name}
+                        accountType={acc.accountType}
+                        size={18}
+                      />
+                      <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {acc.name}
+                      </span>
                     </div>
-                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums truncate">
-                      {totalCount} {totalCount === 1 ? 'entry' : 'entries'}
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                      {totalCount}
                     </span>
                   </div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white truncate mt-2 group-hover:text-teal-800 dark:group-hover:text-teal-400">
-                    {acc.name}
-                  </p>
-                  <p
-                    className={`font-mono text-base font-extrabold tabular-nums mt-0.5 truncate ${
-                      acc.currentBalance < 0
-                        ? 'text-rose-700 dark:text-rose-400'
-                        : 'text-slate-900 dark:text-white'
-                    }`}
-                  >
-                    {shouldMask
-                      ? 'Rs. •••••'
-                      : `${acc.currentBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(acc.currentBalance), currency)}`}
-                  </p>
-                  <div className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-400">
-                    <span>View transactions</span>
-                    <ArrowRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5 shrink-0" />
+                  <div className="px-3.5 py-2.5 flex-1">
+                    <p
+                      className={`font-mono text-base font-extrabold tabular-nums truncate ${
+                        acc.currentBalance < 0
+                          ? 'text-rose-700 dark:text-rose-400'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      {shouldMask
+                        ? 'Rs. •••••'
+                        : `${acc.currentBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(acc.currentBalance), currency)}`}
+                    </p>
+                    <div className={`mt-1.5 flex items-center gap-1 text-[11px] font-semibold ${brand.accentTextClass}`}>
+                      <span>View transactions</span>
+                      <ArrowRight className="w-3 h-3 transition-transform group-hover:translate-x-0.5 shrink-0" />
+                    </div>
                   </div>
                 </button>
               );

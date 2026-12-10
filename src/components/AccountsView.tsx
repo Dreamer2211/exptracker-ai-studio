@@ -4,17 +4,13 @@ import {
   ArrowLeft,
   ArrowLeftRight,
   ArrowUpRight,
-  Building2,
   Check,
-  CreditCard,
   HandCoins,
   Landmark,
   Pencil,
   Plus,
   Search,
-  Smartphone,
   Trash2,
-  Wallet,
   X,
 } from 'lucide-react';
 import { useAppPreferences } from '../contexts/AppPreferencesContext';
@@ -28,7 +24,9 @@ import {
   type UserAccountInput,
   type WaqasLoanEntry,
 } from '../types';
+import { getAccountBrandTheme } from '../utils/accountBrandTheme';
 import { formatCurrency, formatDateHeading, formatMonthLabel, formatPKR } from '../utils/formatters';
+import { AccountBrandLogo } from './AccountBrandLogo';
 
 interface AccountsViewProps {
   accounts: UserAccount[];
@@ -61,14 +59,6 @@ const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   card: 'Card',
   other: 'Other',
 };
-
-function AccountIcon({ type, className }: { type: AccountType; className?: string }) {
-  if (type === 'cash') return <Wallet className={className} />;
-  if (type === 'mobile_wallet') return <Smartphone className={className} />;
-  if (type === 'bank') return <Landmark className={className} />;
-  if (type === 'card') return <CreditCard className={className} />;
-  return <Building2 className={className} />;
-}
 
 interface CombinedAccountRow {
   kind: 'transaction' | 'loan';
@@ -108,7 +98,8 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   onDeleteEntry,
   onEditLoan,
 }) => {
-  const { maskBalances } = useAppPreferences();
+  const { maskBalances, theme } = useAppPreferences();
+  const isDark = theme === 'dark';
   const fmt = (amount: number) => (maskBalances ? 'Rs. •••••' : formatCurrency(amount, currency));
 
   // Add / Edit Account Form State
@@ -558,6 +549,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   // ACCOUNT LEDGER DRILL-DOWN VIEW
   // =========================================================================
   if (activeAccount) {
+    const activeBrand = getAccountBrandTheme(activeAccount.name, activeAccount.accountType);
     const accountInflow =
       activeAccount.totalIncome +
       (activeAccount.totalTransferIn || 0) +
@@ -573,7 +565,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
         {accountEditorModal}
 
         {/* Back & Account Hero */}
-        <section className="rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950 p-4 sm:p-6 text-white shadow-sm min-w-0 overflow-hidden">
+        <section className="rounded-3xl bg-gradient-to-br from-slate-900 via-slate-900 to-teal-950 text-white shadow-sm min-w-0 overflow-hidden">
+          <div className="h-1 w-full" style={{ background: activeBrand.topBarBackground }} aria-hidden="true" />
+          <div className="p-4 sm:p-6">
           <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4">
             <button
               type="button"
@@ -611,17 +605,29 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-end justify-between gap-4 min-w-0">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs font-medium text-teal-200/90">
-                <AccountIcon type={activeAccount.accountType} className="w-4 h-4 shrink-0" />
-                <span className="truncate">
-                  {ACCOUNT_TYPE_LABELS[activeAccount.accountType]} · {totalEntriesOnAccount}{' '}
-                  {totalEntriesOnAccount === 1 ? 'record' : 'records'}
-                </span>
+            <div className="flex items-center gap-3.5 min-w-0">
+              <AccountBrandLogo
+                accountName={activeAccount.name}
+                accountType={activeAccount.accountType}
+                size={44}
+                className="ring-2 ring-white/20"
+              />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-teal-200/90">
+                  {activeBrand.platformLabel && (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-white/15 text-[10px] font-bold text-white whitespace-nowrap">
+                      {activeBrand.platformLabel}
+                    </span>
+                  )}
+                  <span className="truncate">
+                    {ACCOUNT_TYPE_LABELS[activeAccount.accountType]} · {totalEntriesOnAccount}{' '}
+                    {totalEntriesOnAccount === 1 ? 'record' : 'records'}
+                  </span>
+                </div>
+                <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight mt-1 break-words">
+                  {activeAccount.name}
+                </h2>
               </div>
-              <h2 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight mt-1 break-words">
-                {activeAccount.name}
-              </h2>
             </div>
 
             <div className="text-left sm:text-right min-w-0">
@@ -661,6 +667,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 {fmt(accountOutflow)}
               </p>
             </div>
+          </div>
           </div>
         </section>
 
@@ -950,6 +957,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           const accOutflow = acc.totalExpense + (acc.totalTransferOut || 0) + acc.totalLoanOutflow;
           const totalCount = acc.transactionCount + acc.loanCount;
           const isConfirmingDel = acc.id && confirmDeleteId === acc.id;
+          const brand = getAccountBrandTheme(acc.name, acc.accountType);
 
           return (
             <div
@@ -963,21 +971,49 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               }}
               role="button"
               tabIndex={0}
-              className="group text-left rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-sm hover:border-teal-600/60 hover:shadow-md transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 min-w-0 overflow-hidden"
+              style={{ borderColor: isDark ? brand.borderDark : brand.borderLight }}
+              className="group text-left rounded-3xl bg-white dark:bg-slate-900 border shadow-sm hover:shadow-md transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 min-w-0 overflow-hidden flex flex-col"
             >
-              <div className="flex items-start justify-between gap-3">
+              {/* 4px Platform Brand Accent Bar */}
+              <div
+                className="h-1 w-full shrink-0"
+                style={{ background: brand.topBarBackground }}
+                aria-hidden="true"
+              />
+
+              {/* Tinted Platform Header Wash */}
+              <div
+                className="px-4 sm:px-5 pt-4 pb-3.5 border-b border-slate-100/90 dark:border-slate-800/80 flex items-start justify-between gap-3"
+                style={{ backgroundColor: isDark ? brand.headerTintDark : brand.headerTintLight }}
+              >
                 <div className="flex items-start gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-2xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
-                    <AccountIcon type={acc.accountType} className="w-5 h-5" />
-                  </div>
+                  <AccountBrandLogo
+                    accountName={acc.name}
+                    accountType={acc.accountType}
+                    size={44}
+                  />
                   <div className="min-w-0">
-                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-white truncate group-hover:text-teal-800 dark:group-hover:text-teal-400 transition-colors">
+                    <h3 className="font-display text-base font-bold text-slate-900 dark:text-white truncate transition-colors">
                       {acc.name}
                     </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
-                      {ACCOUNT_TYPE_LABELS[acc.accountType]} · {totalCount}{' '}
-                      {totalCount === 1 ? 'entry' : 'entries'}
-                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-1 min-w-0">
+                      {brand.platformLabel && (
+                        <span
+                          className="inline-flex items-center px-2 py-0.5 rounded-md border text-[10px] font-bold leading-none whitespace-nowrap"
+                          style={{
+                            backgroundColor: isDark ? brand.pillBgDark : brand.pillBgLight,
+                            color: isDark ? brand.pillTextDark : brand.pillTextLight,
+                            borderColor: isDark ? brand.pillBorderDark : brand.pillBorderLight,
+                          }}
+                        >
+                          {brand.platformLabel}
+                        </span>
+                      )}
+                      <span className="text-xs text-slate-600 dark:text-slate-300 tabular-nums truncate">
+                        {ACCOUNT_TYPE_LABELS[acc.accountType]} · {totalCount}{' '}
+                        {totalCount === 1 ? 'entry' : 'entries'}
+                      </span>
+                    </div>
                   </div>
                 </div>
 
@@ -990,7 +1026,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                       type="button"
                       onClick={() => openEditForm(acc)}
                       aria-label={`Edit ${acc.name} opening balance`}
-                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/60 transition-colors cursor-pointer"
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-white/75 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 text-slate-500 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
                     >
                       <Pencil className="w-4 h-4" />
                     </button>
@@ -1000,7 +1036,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                            className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -1018,7 +1054,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                           type="button"
                           onClick={() => setConfirmDeleteId(acc.id!)}
                           aria-label={`Delete ${acc.name}`}
-                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-white/75 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-700/60 text-slate-500 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1027,47 +1063,52 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 )}
               </div>
 
-              <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-end justify-between gap-2 min-w-0">
-                <div className="min-w-0">
-                  <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
-                    Current Balance
-                  </span>
-                  <p
-                    className={`font-display text-2xl font-extrabold tracking-tight tabular-nums mt-0.5 truncate ${
-                      acc.currentBalance < 0
-                        ? 'text-rose-700 dark:text-rose-400'
-                        : 'text-slate-900 dark:text-white'
-                    }`}
+              {/* Crisp Balance & Metrics Body */}
+              <div className="p-4 sm:p-5 bg-white dark:bg-slate-900 flex-1">
+                <div className="flex flex-wrap items-end justify-between gap-2 min-w-0">
+                  <div className="min-w-0">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      Current Balance
+                    </span>
+                    <p
+                      className={`font-display text-2xl font-extrabold tracking-tight tabular-nums mt-0.5 truncate ${
+                        acc.currentBalance < 0
+                          ? 'text-rose-700 dark:text-rose-400'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      {maskBalances
+                        ? 'Rs. •••••'
+                        : `${acc.currentBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(acc.currentBalance), currency)}`}
+                    </p>
+                  </div>
+
+                  <span
+                    className={`text-xs font-semibold group-hover:underline whitespace-nowrap shrink-0 ${brand.accentTextClass}`}
                   >
-                    {maskBalances
-                      ? 'Rs. •••••'
-                      : `${acc.currentBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(acc.currentBalance), currency)}`}
-                  </p>
+                    View transactions →
+                  </span>
                 </div>
 
-                <span className="text-xs font-semibold text-teal-700 dark:text-teal-400 group-hover:underline whitespace-nowrap shrink-0">
-                  View transactions →
-                </span>
-              </div>
-
-              <div className="mt-3 grid grid-cols-1 min-[400px]:grid-cols-3 gap-2 text-xs">
-                <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 px-2.5 py-2 min-w-0">
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Opening</span>
-                  <span className="font-mono font-bold tabular-nums text-slate-800 dark:text-slate-200 block truncate">
-                    {fmt(acc.openingBalance)}
-                  </span>
-                </div>
-                <div className="rounded-xl bg-emerald-50/60 dark:bg-emerald-950/40 px-2.5 py-2 min-w-0">
-                  <span className="text-[11px] text-emerald-700 dark:text-emerald-400 block">Inflow</span>
-                  <span className="font-mono font-bold tabular-nums text-emerald-800 dark:text-emerald-300 block truncate">
-                    {maskBalances ? 'Rs. •••••' : `+${formatCurrency(accInflow, currency)}`}
-                  </span>
-                </div>
-                <div className="rounded-xl bg-rose-50/60 dark:bg-rose-950/40 px-2.5 py-2 min-w-0">
-                  <span className="text-[11px] text-rose-700 dark:text-rose-400 block">Outflow</span>
-                  <span className="font-mono font-bold tabular-nums text-rose-800 dark:text-rose-300 block truncate">
-                    {maskBalances ? 'Rs. •••••' : `-${formatCurrency(accOutflow, currency)}`}
-                  </span>
+                <div className="mt-3.5 grid grid-cols-1 min-[400px]:grid-cols-3 gap-2 text-xs">
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/40 px-2.5 py-2 min-w-0">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Opening</span>
+                    <span className="font-mono font-bold tabular-nums text-slate-800 dark:text-slate-200 block truncate">
+                      {fmt(acc.openingBalance)}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/50 dark:border-emerald-900/40 px-2.5 py-2 min-w-0">
+                    <span className="text-[11px] text-emerald-700 dark:text-emerald-400 block">Inflow</span>
+                    <span className="font-mono font-bold tabular-nums text-emerald-800 dark:text-emerald-300 block truncate">
+                      {maskBalances ? 'Rs. •••••' : `+${formatCurrency(accInflow, currency)}`}
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200/50 dark:border-rose-900/40 px-2.5 py-2 min-w-0">
+                    <span className="text-[11px] text-rose-700 dark:text-rose-400 block">Outflow</span>
+                    <span className="font-mono font-bold tabular-nums text-rose-800 dark:text-rose-300 block truncate">
+                      {maskBalances ? 'Rs. •••••' : `-${formatCurrency(accOutflow, currency)}`}
+                    </span>
+                  </div>
                 </div>
               </div>
             </div>
