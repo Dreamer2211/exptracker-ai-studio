@@ -42,6 +42,7 @@ interface AccountsViewProps {
   selectedMonth: string;
   currency: string;
   selectedAccountName: string | null;
+  readOnly?: boolean;
   onSelectAccount: (accountName: string | null) => void;
   onAddAccount: (input: UserAccountInput) => Promise<void>;
   onUpdateAccount: (accountId: string, input: UserAccountInput) => Promise<void>;
@@ -96,6 +97,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   selectedMonth,
   currency,
   selectedAccountName,
+  readOnly = false,
   onSelectAccount,
   onAddAccount,
   onUpdateAccount,
@@ -224,6 +226,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   }, [activeAccount, entries, loans, ledgerScope, selectedMonth, directionFilter, ledgerSearch]);
 
   const openNewForm = () => {
+    if (readOnly) return;
     setEditingAccount(null);
     setAccName('');
     setAccType('bank');
@@ -233,6 +236,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   };
 
   const openEditForm = (acc: AccountSummary) => {
+    if (readOnly) return;
     setEditingAccount(acc);
     setAccName(acc.name);
     setAccType(acc.accountType);
@@ -292,6 +296,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
   const handleSaveForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (readOnly) return;
     const cleanName = accName.trim().slice(0, VALIDATION_LIMITS.PAYMENT_METHOD_MAX);
     if (!cleanName) {
       setFormError('Please enter an account name.');
@@ -376,6 +381,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   };
 
   const handleDelete = async (accountId: string) => {
+    if (readOnly) return;
     setFormBusy(true);
     setDeleteError(null);
     try {
@@ -391,7 +397,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     }
   };
 
-  const accountEditorModal = formOpen && (
+  const accountEditorModal = !readOnly && formOpen && (
     <div
       role="dialog"
       aria-modal="true"
@@ -582,24 +588,26 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               <span>All Accounts</span>
             </button>
 
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
-              <button
-                type="button"
-                onClick={() => openEditForm(activeAccount)}
-                className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-teal-200 hover:bg-white/20 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Pencil className="w-3.5 h-3.5 shrink-0" />
-                <span>Edit Opening Balance</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onAddEntryForAccount(activeAccount.name)}
-                className="min-h-[40px] max-w-full min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-500 transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span className="truncate">Add Entry on {activeAccount.name}</span>
-              </button>
-            </div>
+            {!readOnly && (
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+                <button
+                  type="button"
+                  onClick={() => openEditForm(activeAccount)}
+                  className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-teal-200 hover:bg-white/20 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span>Edit Opening Balance</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onAddEntryForAccount(activeAccount.name)}
+                  className="min-h-[40px] max-w-full min-w-0 inline-flex items-center justify-center gap-1.5 rounded-xl bg-teal-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-teal-500 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  <span className="truncate">Add Entry on {activeAccount.name}</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-end justify-between gap-4 min-w-0">
@@ -738,16 +746,20 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 No entries recorded on {activeAccount.name}
               </p>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Log an income, expense, transfer, or loan using {activeAccount.name} to track its live balance.
+                {readOnly
+                  ? `No entries match the current filter on ${activeAccount.name}.`
+                  : `Log an income, expense, transfer, or loan using ${activeAccount.name} to track its live balance.`}
               </p>
-              <button
-                type="button"
-                onClick={() => onAddEntryForAccount(activeAccount.name)}
-                className="mt-4 min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Add Entry on {activeAccount.name}</span>
-              </button>
+              {!readOnly && (
+                <button
+                  type="button"
+                  onClick={() => onAddEntryForAccount(activeAccount.name)}
+                  className="mt-4 min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Add Entry on {activeAccount.name}</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -811,7 +823,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                           : `${isInflow ? '+' : '-'}${formatCurrency(row.amount, currency)}`}
                       </p>
 
-                      {row.rawEntry && (
+                      {!readOnly && row.rawEntry && (
                         <div className="flex items-center gap-0.5">
                           <button
                             type="button"
@@ -832,7 +844,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                         </div>
                       )}
 
-                      {row.rawLoan && (
+                      {!readOnly && row.rawLoan && (
                         <button
                           type="button"
                           onClick={() => onEditLoan(row.rawLoan!)}
@@ -874,18 +886,22 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                 : `${totalBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(totalBalance), currency)}`}
             </p>
             <p className="text-xs text-slate-300 mt-1">
-              Click any account card below to view its transactions and add entries directly
+              {readOnly
+                ? 'Click any account card below to inspect its transactions and balances'
+                : 'Click any account card below to view its transactions and add entries directly'}
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={openNewForm}
-            className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Account</span>
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={openNewForm}
+              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-500 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Account</span>
+            </button>
+          )}
         </div>
 
         <div className="mt-5 grid grid-cols-1 min-[380px]:grid-cols-3 gap-2.5 sm:gap-3">
@@ -965,48 +981,50 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   </div>
                 </div>
 
-                <div
-                  className="flex items-center gap-1 shrink-0"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <button
-                    type="button"
-                    onClick={() => openEditForm(acc)}
-                    aria-label={`Edit ${acc.name} opening balance`}
-                    className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/60 transition-colors cursor-pointer"
+                {!readOnly && (
+                  <div
+                    className="flex items-center gap-1 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
                   >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                  {acc.id &&
-                    (isConfirmingDel ? (
-                      <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openEditForm(acc)}
+                      aria-label={`Edit ${acc.name} opening balance`}
+                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/60 transition-colors cursor-pointer"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    {acc.id &&
+                      (isConfirmingDel ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            disabled={formBusy}
+                            onClick={() => handleDelete(acc.id!)}
+                            className="px-2 py-1 rounded-lg bg-rose-600 text-[11px] font-semibold text-white hover:bg-rose-700 cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                          onClick={() => setConfirmDeleteId(acc.id!)}
+                          aria-label={`Delete ${acc.name}`}
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
                         >
-                          Cancel
+                          <Trash2 className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          disabled={formBusy}
-                          onClick={() => handleDelete(acc.id!)}
-                          className="px-2 py-1 rounded-lg bg-rose-600 text-[11px] font-semibold text-white hover:bg-rose-700 cursor-pointer"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(acc.id!)}
-                        aria-label={`Delete ${acc.name}`}
-                        className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    ))}
-                </div>
+                      ))}
+                  </div>
+                )}
               </div>
 
               <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-end justify-between gap-2 min-w-0">

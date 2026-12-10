@@ -77,6 +77,7 @@ import {
   type CachedLedgerSnapshot,
   type OfflineSyncQueueItem,
 } from './offlineDb';
+import { assertCanWrite, isWriteAllowed } from './writeGuard';
 
 export interface SyncStatusState {
   isSyncing: boolean;
@@ -205,6 +206,7 @@ export async function offlineCreateEntry(
   input: EntryInput,
   existingEntries: LedgerEntry[]
 ): Promise<{ entryId: string; snapshot: CachedLedgerSnapshot }> {
+  assertCanWrite('create entries');
   const normalized = validateAndNormalizeEntryInput(input);
   const txCode = normalized.txCode || generateNextCode('TX', existingEntries.map((e) => e.txCode));
   const entryId = generateClientUUID();
@@ -234,6 +236,7 @@ export async function offlineUpdateEntry(
   entryId: string,
   input: EntryInput
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('update entries');
   const normalized = validateAndNormalizeEntryInput(input);
 
   await enqueueOfflineOperation({
@@ -257,6 +260,7 @@ export async function offlineDeleteEntry(
   profile: UserProfile | null,
   entry: Pick<LedgerEntry, 'id' | 'recurringRuleId' | 'date'>
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('delete entries');
   const parsed = parseRecurringEntryId(entry.id);
   const recurringRuleId = entry.recurringRuleId || parsed?.ruleId || '';
   const occDate = entry.date || parsed?.date || '';
@@ -287,6 +291,7 @@ export async function offlineCreateLoan(
   input: WaqasLoanInput,
   existingLoans: WaqasLoanEntry[]
 ): Promise<{ loanId: string; snapshot: CachedLedgerSnapshot }> {
+  assertCanWrite('create loan entries');
   const fallbackCode = generateNextCode(
     'WL',
     existingLoans.map((l) => l.loanCode)
@@ -316,6 +321,7 @@ export async function offlineUpdateLoan(
   loanId: string,
   input: WaqasLoanInput
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('update loan entries');
   const normalized = validateAndNormalizeLoanInput(input, 'WL-001');
 
   await enqueueOfflineOperation({
@@ -339,6 +345,7 @@ export async function offlineDeleteLoan(
   profile: UserProfile | null,
   loanId: string
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('delete loan entries');
   await enqueueOfflineOperation({
     idempotencyKey: generateClientUUID(),
     uid,
@@ -385,6 +392,7 @@ export async function offlineCreateAccount(
   profile: UserProfile | null,
   input: UserAccountInput
 ): Promise<{ accountId: string; snapshot: CachedLedgerSnapshot }> {
+  assertCanWrite('create accounts');
   const normalized = normalizeAccountInput(input);
   const accountId = generateClientUUID();
 
@@ -410,6 +418,7 @@ export async function offlineUpdateAccount(
   accountId: string,
   input: UserAccountInput
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('update accounts');
   const normalized = normalizeAccountInput(input);
 
   await enqueueOfflineOperation({
@@ -433,6 +442,7 @@ export async function offlineDeleteAccount(
   profile: UserProfile | null,
   accountId: string
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('delete accounts');
   await enqueueOfflineOperation({
     idempotencyKey: generateClientUUID(),
     uid,
@@ -465,6 +475,7 @@ export async function offlineMergeAccounts(
   profile: UserProfile | null,
   input: MergeAccountsInput
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('merge accounts');
   const sourceName = input.sourceAccountName
     .trim()
     .slice(0, VALIDATION_LIMITS.PAYMENT_METHOD_MAX);
@@ -763,6 +774,7 @@ export async function offlineMigrateTransferPairs(
   profile: UserProfile | null,
   pairs: DetectedLegacyTransferPair[]
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('migrate transfers');
   if (pairs.length === 0) {
     return readCachedLedgerSnapshot(uid);
   }
@@ -843,6 +855,7 @@ export async function offlineCreateRecurringRule(
   existingEntries: LedgerEntry[],
   targetMonthKey?: string
 ): Promise<{ ruleId: string; snapshot: CachedLedgerSnapshot }> {
+  assertCanWrite('create recurring rules');
   const normalized = validateAndNormalizeRecurringInput(input);
   const ruleId = generateClientUUID();
   const createdRule: RecurringRule = {
@@ -882,6 +895,7 @@ export async function offlineUpdateRecurringRule(
   existingEntries: LedgerEntry[],
   targetMonthKey?: string
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('update recurring rules');
   const normalized = validateAndNormalizeRecurringInput(input);
   const updatedRule: RecurringRule = {
     ...existingRule,
@@ -959,6 +973,7 @@ export async function offlineToggleRecurringActive(
   existingEntries: LedgerEntry[],
   targetMonthKey?: string
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('toggle recurring rules');
   const nextRule: RecurringRule = { ...rule, active };
   const localEntries = active
     ? buildLocalRecurringEntries(uid, nextRule, existingEntries, targetMonthKey)
@@ -992,6 +1007,7 @@ export async function offlineDeleteRecurringRule(
   ruleId: string,
   deleteFutureEntries: boolean
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('delete recurring rules');
   await enqueueOfflineOperation({
     idempotencyKey: generateClientUUID(),
     uid,
@@ -1019,6 +1035,7 @@ export async function offlineSaveMonthlyConfig(
   openingBalance: number,
   categoryBudgets: Record<string, number>
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('save monthly budgets');
   if (!VALIDATION_LIMITS.MONTH_KEY_PATTERN.test(monthKey)) {
     throw new Error('Invalid month format.');
   }
@@ -1062,6 +1079,7 @@ export async function offlineAddCategory(
   profile: UserProfile | null,
   input: { name: string; type: CategoryType; subcategories: string[]; sortOrder: number }
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('add categories');
   const name = input.name.trim().slice(0, VALIDATION_LIMITS.CATEGORY_MAX);
   if (!name) throw new Error('Category name cannot be empty.');
   const catId = generateClientUUID();
@@ -1093,6 +1111,7 @@ export async function offlineUpdateCategory(
   categoryId: string,
   input: { name: string; type: CategoryType; subcategories: string[]; sortOrder: number }
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('update categories');
   const name = input.name.trim().slice(0, VALIDATION_LIMITS.CATEGORY_MAX);
   if (!name) throw new Error('Category name cannot be empty.');
 
@@ -1122,6 +1141,7 @@ export async function offlineDeleteCategory(
   profile: UserProfile | null,
   categoryId: string
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('delete categories');
   await enqueueOfflineOperation({
     idempotencyKey: generateClientUUID(),
     uid,
@@ -1143,6 +1163,7 @@ export async function offlineUpdatePreferences(
   profile: UserProfile,
   updates: { displayName: string; ledgerTitle: string }
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('update ledger preferences');
   const displayName = updates.displayName.trim().slice(0, VALIDATION_LIMITS.DISPLAY_NAME_MAX);
   const ledgerTitle = updates.ledgerTitle.trim().slice(0, VALIDATION_LIMITS.LEDGER_TITLE_MAX);
   if (displayName.length < VALIDATION_LIMITS.DISPLAY_NAME_MIN) {
@@ -1178,6 +1199,7 @@ export async function offlineCreateUniversityFee(
   input: UniversityFeeInput,
   existingFees: UniversityFeeEntry[]
 ): Promise<{ feeId: string; snapshot: CachedLedgerSnapshot }> {
+  assertCanWrite('create university fee records');
   const fallbackCode = generateNextCode(
     'UF',
     existingFees.map((f) => f.challanCode)
@@ -1207,6 +1229,7 @@ export async function offlineUpdateUniversityFee(
   feeId: string,
   input: UniversityFeeInput
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('update university fee records');
   const normalized = validateAndNormalizeUniversityFeeInput(input, 'UF-001');
 
   await enqueueOfflineOperation({
@@ -1230,6 +1253,7 @@ export async function offlineDeleteUniversityFee(
   profile: UserProfile | null,
   fee: Pick<UniversityFeeEntry, 'id' | 'linkedEntryId' | 'installments'>
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('delete university fee records');
   const linkedSet = new Set<string>();
   if (fee.linkedEntryId) linkedSet.add(fee.linkedEntryId);
   if (Array.isArray(fee.installments)) {
@@ -1264,6 +1288,7 @@ export async function offlineSaveUniversityFeeSettings(
   profile: UserProfile | null,
   input: Omit<UniversityFeeSettings, 'ownerId' | 'createdAt' | 'updatedAt'>
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('update university fee settings');
   await enqueueOfflineOperation({
     idempotencyKey: generateClientUUID(),
     uid,
@@ -1293,6 +1318,7 @@ export async function offlineSaveAttachment(
     sizeBytes: number;
   }
 ): Promise<{ attachmentId: string; snapshot: CachedLedgerSnapshot }> {
+  assertCanWrite('save receipt attachments');
   const attachmentId = record.id || generateClientUUID();
   await enqueueOfflineOperation({
     idempotencyKey: generateClientUUID(),
@@ -1325,6 +1351,7 @@ export async function offlineDeleteAttachment(
   profile: UserProfile | null,
   attachmentId: string
 ): Promise<CachedLedgerSnapshot> {
+  assertCanWrite('delete receipt attachments');
   await enqueueOfflineOperation({
     idempotencyKey: generateClientUUID(),
     uid,
@@ -1342,6 +1369,7 @@ export async function offlineDeleteAttachment(
 }
 
 export async function clearOfflineStorageAfterVaultWipe(uid: string): Promise<void> {
+  assertCanWrite('wipe vault storage');
   await clearOfflineQueueForUser(uid);
   await writeEntityStores(uid, {
     entries: [],
@@ -1583,6 +1611,9 @@ export async function flushOfflineSyncQueue(
   uid: string,
   profile: UserProfile | null
 ): Promise<{ synced: number; remaining: number; error: string | null }> {
+  if (!isWriteAllowed()) {
+    return { synced: 0, remaining: 0, error: null };
+  }
   const existingLock = flushLocks.get(uid);
   if (existingLock) return existingLock;
 

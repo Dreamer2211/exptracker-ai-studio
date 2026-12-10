@@ -1,10 +1,18 @@
-import type { User } from 'firebase/auth';
+import { deleteApp, getApps, initializeApp } from 'firebase/app';
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
 import {
   collection,
   deleteDoc,
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -14,7 +22,9 @@ import {
   writeBatch,
   type Unsubscribe,
 } from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { assertCanWrite } from './writeGuard';
 import {
   DEFAULT_ACCOUNTS,
   DEFAULT_CATEGORIES,
@@ -47,6 +57,7 @@ import {
   type UserAccountInput,
   type UserCategory,
   type UserProfile,
+  type ViewerAccessRecord,
   type WaqasLoanEntry,
   type WaqasLoanInput,
   type WaqasLoanWithBalance,
@@ -450,6 +461,7 @@ function getActiveShareTargets(
 }
 
 export async function ensureUserProfile(user: User): Promise<UserProfile> {
+  assertCanWrite('initialize user profile');
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
   try {
@@ -517,6 +529,7 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
 }
 
 export async function seedDefaultCategoriesIfEmpty(uid: string): Promise<void> {
+  assertCanWrite('seed categories');
   const path = `users/${uid}/categories`;
   try {
     const q = query(collection(db, 'users', uid, 'categories'), where('ownerId', '==', uid));
@@ -587,6 +600,7 @@ export async function addUserCategory(
   input: { name: string; type: CategoryType; subcategories: string[]; sortOrder: number },
   explicitId?: string
 ): Promise<string> {
+  assertCanWrite('add categories');
   const name = input.name.trim().slice(0, VALIDATION_LIMITS.CATEGORY_MAX);
   if (!name) {
     throw new Error('Category name cannot be empty.');
@@ -634,6 +648,7 @@ export async function updateUserCategory(
   categoryId: string,
   input: { name: string; type: CategoryType; subcategories: string[]; sortOrder: number }
 ): Promise<void> {
+  assertCanWrite('update categories');
   const name = input.name.trim().slice(0, VALIDATION_LIMITS.CATEGORY_MAX);
   if (!name) {
     throw new Error('Category name cannot be empty.');
@@ -671,6 +686,7 @@ export async function updateUserCategory(
 }
 
 export async function deleteUserCategory(uid: string, categoryId: string): Promise<void> {
+  assertCanWrite('delete categories');
   const path = `users/${uid}/categories/${categoryId}`;
   try {
     const ref = doc(db, 'users', uid, 'categories', categoryId);
@@ -686,6 +702,7 @@ export async function restoreDefaultCategories(
   uid: string,
   existingCategories: UserCategory[]
 ): Promise<number> {
+  assertCanWrite('restore default categories');
   const path = `users/${uid}/categories`;
   try {
     const existingByKey = new Map(
@@ -805,6 +822,7 @@ export async function saveMonthlyConfig(
   openingBalance: number,
   categoryBudgets: Record<string, number>
 ): Promise<void> {
+  assertCanWrite('save monthly budgets');
   if (!VALIDATION_LIMITS.MONTH_KEY_PATTERN.test(monthKey)) {
     throw new Error('Invalid month format.');
   }
@@ -917,6 +935,7 @@ export async function addEntry(
   existingEntries: LedgerEntry[] = [],
   explicitId?: string
 ): Promise<string> {
+  assertCanWrite('add entries');
   const normalized = validateAndNormalizeEntryInput(input);
   const txCode = normalized.txCode || generateNextCode('TX', existingEntries.map((e) => e.txCode));
   const safeId = sanitizeExplicitId(explicitId);
@@ -996,6 +1015,7 @@ export async function updateEntry(
   entryId: string,
   input: EntryInput
 ): Promise<void> {
+  assertCanWrite('update entries');
   const normalized = validateAndNormalizeEntryInput(input);
   const entryRef = doc(db, 'users', uid, 'entries', entryId);
   const path = `users/${uid}/entries/${entryId}`;
@@ -1089,6 +1109,7 @@ export async function deleteEntry(
   entryId: string,
   deletedEntryMeta?: { recurringRuleId?: string; date?: string }
 ): Promise<void> {
+  assertCanWrite('delete entries');
   const entryRef = doc(db, 'users', uid, 'entries', entryId);
   const path = `users/${uid}/entries/${entryId}`;
 
@@ -1179,6 +1200,7 @@ export async function addWaqasLoan(
   existingLoans: WaqasLoanEntry[] = [],
   explicitId?: string
 ): Promise<string> {
+  assertCanWrite('add loan entries');
   const fallbackCode = generateNextCode(
     'WL',
     existingLoans.map((l) => l.loanCode)
@@ -1248,6 +1270,7 @@ export async function updateWaqasLoan(
   loanId: string,
   input: WaqasLoanInput
 ): Promise<void> {
+  assertCanWrite('update loan entries');
   const normalized = validateAndNormalizeLoanInput(input, 'WL-001');
   const loanRef = doc(db, 'users', uid, 'waqasLoans', loanId);
   const path = `users/${uid}/waqasLoans/${loanId}`;
@@ -1325,6 +1348,7 @@ export async function deleteWaqasLoan(
   profile: UserProfile | null,
   loanId: string
 ): Promise<void> {
+  assertCanWrite('delete loan entries');
   const loanRef = doc(db, 'users', uid, 'waqasLoans', loanId);
   const path = `users/${uid}/waqasLoans/${loanId}`;
 
@@ -1370,6 +1394,7 @@ export async function updateLedgerPreferences(
   profile: UserProfile,
   updates: { displayName: string; ledgerTitle: string }
 ): Promise<void> {
+  assertCanWrite('update preferences');
   const displayName = updates.displayName.trim().slice(0, VALIDATION_LIMITS.DISPLAY_NAME_MAX);
   const ledgerTitle = updates.ledgerTitle.trim().slice(0, VALIDATION_LIMITS.LEDGER_TITLE_MAX);
   const currency = DEFAULT_CURRENCY;
@@ -1581,6 +1606,7 @@ export async function enableScopedShareLink(
   monthlyConfigs: Record<string, MonthlyConfig>,
   rotate = false
 ): Promise<string> {
+  assertCanWrite('enable share links');
   const path = `users/${uid}`;
   try {
     const existingToken = getProfileTokenForScope(profile, scope);
@@ -1694,6 +1720,7 @@ export async function disableScopedShareLink(
   profile: UserProfile,
   scope: ShareScope
 ): Promise<void> {
+  assertCanWrite('disable share links');
   const path = `users/${uid}`;
   try {
     const existingToken = getProfileTokenForScope(profile, scope);
@@ -1883,6 +1910,7 @@ export function inferAccountType(name: string): AccountType {
 }
 
 export async function seedDefaultAccountsIfEmpty(uid: string): Promise<void> {
+  assertCanWrite('seed accounts');
   const path = `users/${uid}/accounts`;
   try {
     const q = query(collection(db, 'users', uid, 'accounts'), where('ownerId', '==', uid));
@@ -1940,6 +1968,7 @@ export async function addUserAccount(
   input: UserAccountInput,
   explicitId?: string
 ): Promise<string> {
+  assertCanWrite('add accounts');
   const name = input.name.trim().slice(0, VALIDATION_LIMITS.PAYMENT_METHOD_MAX);
   if (!name) {
     throw new Error('Account name cannot be empty.');
@@ -1996,6 +2025,7 @@ export async function updateUserAccount(
   accountId: string,
   input: UserAccountInput
 ): Promise<void> {
+  assertCanWrite('update accounts');
   const name = input.name.trim().slice(0, VALIDATION_LIMITS.PAYMENT_METHOD_MAX);
   if (!name) {
     throw new Error('Account name cannot be empty.');
@@ -2042,6 +2072,7 @@ export async function updateUserAccount(
 }
 
 export async function deleteUserAccount(uid: string, accountId: string): Promise<void> {
+  assertCanWrite('delete accounts');
   const path = `users/${uid}/accounts/${accountId}`;
   try {
     const ref = doc(db, 'users', uid, 'accounts', accountId);
@@ -2237,6 +2268,7 @@ export async function importWorkbookBatch({
   upsertedAccounts: number;
   updatedCategories: number;
 }> {
+  assertCanWrite('import Excel workbooks');
   const path = `users/${uid}`;
   const CHUNK_SIZE = 150;
 
@@ -3005,6 +3037,7 @@ export async function syncRecurringRulesHorizon(
   existingEntries: LedgerEntry[],
   targetMonthKey?: string
 ): Promise<number> {
+  assertCanWrite('sync recurring schedules');
   return withRecurringLock(uid, () =>
     syncRecurringRulesHorizonUnlocked(uid, profile, rules, existingEntries, targetMonthKey)
   );
@@ -3018,6 +3051,7 @@ export async function addRecurringRule(
   targetMonthKey?: string,
   explicitId?: string
 ): Promise<{ ruleId: string; generatedCount: number }> {
+  assertCanWrite('add recurring schedules');
   return withRecurringLock(uid, async () => {
     const normalized = validateAndNormalizeRecurringInput(input);
     const safeId = sanitizeExplicitId(explicitId);
@@ -3081,6 +3115,7 @@ export async function updateRecurringRule(
   existingEntries: LedgerEntry[] = [],
   targetMonthKey?: string
 ): Promise<{ generatedCount: number; updatedCount: number; removedCount: number }> {
+  assertCanWrite('update recurring schedules');
   return withRecurringLock(uid, async () => {
     const normalized = validateAndNormalizeRecurringInput(input);
     const ruleRef = doc(db, 'users', uid, 'recurringRules', ruleId);
@@ -3331,6 +3366,7 @@ export async function toggleRecurringRuleActive(
   existingEntries: LedgerEntry[] = [],
   targetMonthKey?: string
 ): Promise<number> {
+  assertCanWrite('toggle recurring schedules');
   return withRecurringLock(uid, async () => {
     const ruleRef = doc(db, 'users', uid, 'recurringRules', rule.id);
     const path = `users/${uid}/recurringRules/${rule.id}`;
@@ -3362,6 +3398,7 @@ export async function deleteRecurringRule(
   deleteFutureGeneratedEntries: boolean,
   existingEntries: LedgerEntry[] = []
 ): Promise<number> {
+  assertCanWrite('delete recurring schedules');
   return withRecurringLock(uid, async () => {
     const path = `users/${uid}/recurringRules/${ruleId}`;
     try {
@@ -3483,6 +3520,7 @@ export async function restoreVaultToZero(
   profile: UserProfile | null,
   includeCategories = false
 ): Promise<RestoreVaultResult> {
+  assertCanWrite('wipe vault data');
   return withRecurringLock(uid, async () => {
     const path = `users/${uid}`;
     try {
@@ -4002,6 +4040,7 @@ export async function addUniversityFee(
   existingFees: UniversityFeeEntry[] = [],
   explicitId?: string
 ): Promise<string> {
+  assertCanWrite('add university fee records');
   const fallbackCode = generateNextCode(
     'UF',
     existingFees.map((f) => f.challanCode)
@@ -4067,6 +4106,7 @@ export async function updateUniversityFee(
   feeId: string,
   input: UniversityFeeInput
 ): Promise<void> {
+  assertCanWrite('update university fee records');
   const normalized = validateAndNormalizeUniversityFeeInput(input, 'UF-001');
   const feeRef = doc(db, 'users', uid, 'universityFees', feeId);
   const path = `users/${uid}/universityFees/${feeId}`;
@@ -4136,6 +4176,7 @@ export async function deleteUniversityFee(
   feeId: string,
   explicitLinkedEntryIds?: string | string[]
 ): Promise<void> {
+  assertCanWrite('delete university fee records');
   const feeRef = doc(db, 'users', uid, 'universityFees', feeId);
   const path = `users/${uid}/universityFees/${feeId}`;
 
@@ -4210,6 +4251,7 @@ export async function saveUniversityFeeSettings(
   uid: string,
   input: Omit<UniversityFeeSettings, 'ownerId' | 'createdAt' | 'updatedAt'>
 ): Promise<void> {
+  assertCanWrite('update university fee settings');
   const institutionName =
     (input.institutionName || DEFAULT_UNIVERSITY_FEE_SETTINGS.institutionName)
       .trim()
@@ -4306,6 +4348,7 @@ export async function saveAttachmentRecord(
     sizeBytes: number;
   }
 ): Promise<string> {
+  assertCanWrite('save receipt attachments');
   const safeParentId = sanitizeExplicitId(record.parentId);
   if (!safeParentId) {
     throw new Error('Invalid attachment parent reference.');
@@ -4352,6 +4395,7 @@ export async function saveAttachmentRecord(
 }
 
 export async function deleteAttachmentRecord(uid: string, attachmentId: string): Promise<void> {
+  assertCanWrite('delete receipt attachments');
   const safeId = sanitizeExplicitId(attachmentId);
   if (!safeId) return;
   const path = `users/${uid}/attachments/${safeId}`;
@@ -4365,6 +4409,326 @@ export async function deleteAttachmentRecord(uid: string, attachmentId: string):
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Authorized Read-Only Viewer Account Access
+// ---------------------------------------------------------------------------
+
+const EMAIL_VALIDATION_REGEX = /^[^/\s@]+@[^/\s@]+\.[^/\s@]+$/;
+const SECONDARY_PROVISIONER_APP_NAME = 'ViewerProvisioner';
+
+export function normalizeViewerEmail(rawEmail: string): string {
+  const normalized = rawEmail.trim().toLowerCase();
+  if (
+    !normalized ||
+    normalized.length < 3 ||
+    normalized.length > VALIDATION_LIMITS.EMAIL_MAX ||
+    !EMAIL_VALIDATION_REGEX.test(normalized)
+  ) {
+    throw new Error('Please enter a valid email address.');
+  }
+  return normalized;
+}
+
+export async function resolveUserViewerAccess(
+  email?: string | null,
+  currentUid?: string | null
+): Promise<ViewerAccessRecord | null> {
+  const cleanEmail = (email || '').trim().toLowerCase();
+  if (!cleanEmail || !EMAIL_VALIDATION_REGEX.test(cleanEmail)) {
+    return null;
+  }
+  try {
+    const ref = doc(db, 'viewerAccess', cleanEmail);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return null;
+    const data = snap.data() as Omit<ViewerAccessRecord, 'id'>;
+    if (
+      data.active !== true ||
+      data.role !== 'viewer' ||
+      !data.ownerUid ||
+      (currentUid && data.ownerUid === currentUid)
+    ) {
+      return null;
+    }
+    return {
+      id: snap.id,
+      ownerUid: String(data.ownerUid),
+      ownerEmail: String(data.ownerEmail || ''),
+      viewerEmail: String(data.viewerEmail || snap.id),
+      label: String(data.label || ''),
+      role: 'viewer',
+      active: true,
+      createdAt: data.createdAt,
+      updatedAt: data.updatedAt,
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (
+      isLikelyOfflineError(error) ||
+      msg.includes('permission') ||
+      msg.includes('insufficient')
+    ) {
+      return null;
+    }
+    return null;
+  }
+}
+
+export function subscribeViewerSelfAccess(
+  email: string,
+  currentUid: string,
+  onChange: (record: ViewerAccessRecord | null) => void
+): Unsubscribe {
+  const cleanEmail = email.trim().toLowerCase();
+  if (!cleanEmail || !EMAIL_VALIDATION_REGEX.test(cleanEmail)) {
+    return () => undefined;
+  }
+  const ref = doc(db, 'viewerAccess', cleanEmail);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onChange(null);
+        return;
+      }
+      const data = snap.data() as Omit<ViewerAccessRecord, 'id'>;
+      if (
+        data.active !== true ||
+        data.role !== 'viewer' ||
+        !data.ownerUid ||
+        data.ownerUid === currentUid
+      ) {
+        onChange(null);
+        return;
+      }
+      onChange({
+        id: snap.id,
+        ownerUid: String(data.ownerUid),
+        ownerEmail: String(data.ownerEmail || ''),
+        viewerEmail: String(data.viewerEmail || snap.id),
+        label: String(data.label || ''),
+        role: 'viewer',
+        active: true,
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
+      });
+    },
+    () => {
+      // Permission denied or network hiccup: keep current or notify revoked on permission errors
+    }
+  );
+}
+
+export function subscribeAuthorizedViewers(
+  ownerUid: string,
+  onData: (viewers: ViewerAccessRecord[]) => void,
+  onError?: (error: unknown) => void
+): Unsubscribe {
+  const path = 'viewerAccess';
+  const q = query(
+    collection(db, 'viewerAccess'),
+    where('ownerUid', '==', ownerUid),
+    limit(50)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: ViewerAccessRecord[] = snapshot.docs.map((docSnap) => {
+        const data = docSnap.data() as Omit<ViewerAccessRecord, 'id'>;
+        return {
+          id: docSnap.id,
+          ownerUid: String(data.ownerUid || ownerUid),
+          ownerEmail: String(data.ownerEmail || ''),
+          viewerEmail: String(data.viewerEmail || docSnap.id),
+          label: String(data.label || ''),
+          role: 'viewer',
+          active: data.active === true,
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        };
+      });
+      list.sort((a, b) => a.viewerEmail.localeCompare(b.viewerEmail));
+      onData(list);
+    },
+    (error) => {
+      if (onError) {
+        onError(error);
+        return;
+      }
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function grantViewerAccessByEmail(
+  ownerUser: Pick<User, 'uid' | 'email'>,
+  rawViewerEmail: string,
+  rawLabel = ''
+): Promise<ViewerAccessRecord> {
+  assertCanWrite('manage authorized viewers');
+  const viewerEmail = normalizeViewerEmail(rawViewerEmail);
+  const ownerEmail = (ownerUser.email || '').trim().toLowerCase().slice(0, VALIDATION_LIMITS.EMAIL_MAX);
+  if (ownerEmail && viewerEmail === ownerEmail) {
+    throw new Error('You cannot add your own email as a read-only viewer.');
+  }
+
+  const label = rawLabel.trim().slice(0, VALIDATION_LIMITS.VIEWER_LABEL_MAX);
+  const ref = doc(db, 'viewerAccess', viewerEmail);
+  const path = `viewerAccess/${viewerEmail}`;
+
+  try {
+    // Check whether this owner already owns a record for this viewerEmail
+    const existingListSnap = await getDocs(
+      query(collection(db, 'viewerAccess'), where('ownerUid', '==', ownerUser.uid), limit(50))
+    );
+    const alreadyOwned = existingListSnap.docs.some((d) => d.id === viewerEmail);
+
+    if (alreadyOwned) {
+      await updateDoc(ref, {
+        ownerEmail,
+        label,
+        active: true,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        ownerUid: ownerUser.uid,
+        ownerEmail,
+        viewerEmail,
+        label,
+        role: 'viewer',
+        active: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    return {
+      id: viewerEmail,
+      ownerUid: ownerUser.uid,
+      ownerEmail,
+      viewerEmail,
+      label,
+      role: 'viewer',
+      active: true,
+    };
+  } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : '';
+    if (msg.includes('permission') || msg.includes('insufficient')) {
+      throw new Error('This email address is already linked to another ledger.');
+    }
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function provisionViewerEmailPasswordAccount(
+  ownerUser: Pick<User, 'uid' | 'email'>,
+  rawLabel: string,
+  rawViewerEmail: string,
+  password: string
+): Promise<ViewerAccessRecord> {
+  assertCanWrite('create viewer login accounts');
+  const viewerEmail = normalizeViewerEmail(rawViewerEmail);
+  const ownerEmail = (ownerUser.email || '').trim().toLowerCase().slice(0, VALIDATION_LIMITS.EMAIL_MAX);
+  if (ownerEmail && viewerEmail === ownerEmail) {
+    throw new Error('You cannot create a viewer login using your own owner email.');
+  }
+  if (!password || password.length < 6) {
+    throw new Error('Temporary password must be at least 6 characters.');
+  }
+  const label = rawLabel.trim().slice(0, VALIDATION_LIMITS.VIEWER_LABEL_MAX);
+
+  // Clean up any stale secondary app instance first
+  const staleApp = getApps().find((a) => a.name === SECONDARY_PROVISIONER_APP_NAME);
+  if (staleApp) {
+    await deleteApp(staleApp).catch(() => undefined);
+  }
+
+  const secondaryApp = initializeApp(firebaseConfig, SECONDARY_PROVISIONER_APP_NAME);
+  const secondaryAuth = getAuth(secondaryApp);
+
+  try {
+    const cred = await createUserWithEmailAndPassword(secondaryAuth, viewerEmail, password);
+    if (label && cred.user) {
+      await updateProfile(cred.user, { displayName: label }).catch(() => undefined);
+    }
+  } catch (err) {
+    const code = (err as { code?: string } | null)?.code || '';
+    if (code === 'auth/email-already-in-use') {
+      throw new Error(
+        'An account with this email already exists. Use "Grant Access by Email" above instead.'
+      );
+    }
+    if (code === 'auth/weak-password') {
+      throw new Error('Temporary password is too weak. Use at least 6 characters.');
+    }
+    if (code === 'auth/invalid-email') {
+      throw new Error('Please enter a valid viewer email address.');
+    }
+    if (code === 'auth/operation-not-allowed') {
+      throw new Error(
+        'Email/Password sign-in is disabled in Firebase Console. Enable it under Authentication -> Sign-in method.'
+      );
+    }
+    throw err instanceof Error ? err : new Error('Failed to create viewer account.');
+  } finally {
+    await signOut(secondaryAuth).catch(() => undefined);
+    await deleteApp(secondaryApp).catch(() => undefined);
+  }
+
+  // Write viewerAccess record using the owner's primary Firestore session
+  return grantViewerAccessByEmail(ownerUser, viewerEmail, label);
+}
+
+export async function toggleViewerAccess(
+  ownerUid: string,
+  rawViewerEmail: string,
+  active: boolean
+): Promise<void> {
+  assertCanWrite('update authorized viewer access');
+  const viewerEmail = normalizeViewerEmail(rawViewerEmail);
+  const ref = doc(db, 'viewerAccess', viewerEmail);
+  const path = `viewerAccess/${viewerEmail}`;
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      throw new Error('Viewer access record not found.');
+    }
+    const existingData = snap.data() as Partial<ViewerAccessRecord>;
+    if (existingData.ownerUid !== ownerUid) {
+      throw new Error('Only the ledger owner can modify this viewer.');
+    }
+    await updateDoc(ref, {
+      active: Boolean(active),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function revokeViewerAccess(
+  ownerUid: string,
+  rawViewerEmail: string
+): Promise<void> {
+  assertCanWrite('revoke authorized viewer access');
+  const viewerEmail = normalizeViewerEmail(rawViewerEmail);
+  const ref = doc(db, 'viewerAccess', viewerEmail);
+  const path = `viewerAccess/${viewerEmail}`;
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return;
+    const existingData = snap.data() as Partial<ViewerAccessRecord>;
+    if (existingData.ownerUid !== ownerUid) {
+      throw new Error('Only the ledger owner can revoke this viewer.');
+    }
+    await deleteDoc(ref);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 
 
 

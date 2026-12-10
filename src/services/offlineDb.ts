@@ -8,8 +8,10 @@ import type {
   UserAccount,
   UserCategory,
   UserProfile,
+  UserRole,
   WaqasLoanEntry,
 } from '../types';
+import { assertCanWrite } from './writeGuard';
 import {
   buildLinkedUniversityInstallmentPayloads,
   computeAccountSummaries,
@@ -57,6 +59,10 @@ export interface OfflineAuthHint {
   displayName: string;
   photoURL?: string;
   savedAt: number;
+  role?: UserRole;
+  activeLedgerUid?: string;
+  ownerEmail?: string;
+  viewerLabel?: string;
 }
 
 export interface CachedUserSnapshot {
@@ -65,6 +71,10 @@ export interface CachedUserSnapshot {
   displayName: string;
   photoURL: string;
   lastLoginAt: number;
+  role?: UserRole;
+  activeLedgerUid?: string;
+  ownerEmail?: string;
+  viewerLabel?: string;
 }
 
 export interface CachedMonthSummary {
@@ -381,6 +391,10 @@ export function saveCachedUserSnapshot(snapshot: CachedUserSnapshot): void {
         displayName: snapshot.displayName,
         photoURL: snapshot.photoURL,
         savedAt: snapshot.lastLoginAt,
+        role: snapshot.role,
+        activeLedgerUid: snapshot.activeLedgerUid,
+        ownerEmail: snapshot.ownerEmail,
+        viewerLabel: snapshot.viewerLabel,
       })
     );
   } catch {
@@ -406,6 +420,13 @@ export function getCachedUserSnapshot(): CachedUserSnapshot | null {
           : typeof parsed.savedAt === 'number'
             ? parsed.savedAt
             : Date.now(),
+      role: parsed.role === 'viewer' ? 'viewer' : 'owner',
+      activeLedgerUid:
+        typeof parsed.activeLedgerUid === 'string' && parsed.activeLedgerUid
+          ? parsed.activeLedgerUid
+          : parsed.uid,
+      ownerEmail: typeof parsed.ownerEmail === 'string' ? parsed.ownerEmail : undefined,
+      viewerLabel: typeof parsed.viewerLabel === 'string' ? parsed.viewerLabel : undefined,
     };
   } catch {
     return null;
@@ -429,6 +450,10 @@ export function saveOfflineAuthHint(hint: OfflineAuthHint): void {
     displayName: hint.displayName,
     photoURL: hint.photoURL || '',
     lastLoginAt: hint.savedAt,
+    role: hint.role,
+    activeLedgerUid: hint.activeLedgerUid,
+    ownerEmail: hint.ownerEmail,
+    viewerLabel: hint.viewerLabel,
   });
 }
 
@@ -441,6 +466,10 @@ export function getOfflineAuthHint(): OfflineAuthHint | null {
     displayName: cached.displayName,
     photoURL: cached.photoURL,
     savedAt: cached.lastLoginAt,
+    role: cached.role,
+    activeLedgerUid: cached.activeLedgerUid,
+    ownerEmail: cached.ownerEmail,
+    viewerLabel: cached.viewerLabel,
   };
 }
 
@@ -989,6 +1018,7 @@ export async function readOfflineQueue(uid: string): Promise<OfflineSyncQueueIte
 export async function enqueueOfflineOperation(
   item: Omit<OfflineSyncQueueItem, 'queueId' | 'seq' | 'retryCount'>
 ): Promise<OfflineSyncQueueItem> {
+  assertCanWrite('queue changes');
   const queueItem: OfflineSyncQueueItem = {
     ...item,
     queueId: generateClientUUID(),

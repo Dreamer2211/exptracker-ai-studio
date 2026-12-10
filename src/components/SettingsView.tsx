@@ -135,6 +135,8 @@ interface SettingsViewProps {
   onApplyOtaUpdate?: () => Promise<void>;
   onCheckOtaUpdate?: () => Promise<{ status: string; message: string }>;
   onBudgetAlertsChange?: (enabled: boolean) => void;
+  readOnly?: boolean;
+  viewerEmail?: string;
 }
 
 type AccordionSectionId =
@@ -183,6 +185,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onApplyOtaUpdate,
   onCheckOtaUpdate,
   onBudgetAlertsChange,
+  readOnly = false,
+  viewerEmail = '',
 }) => {
   const {
     theme,
@@ -932,72 +936,107 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <AccordionHeader
           id="account"
           icon={User}
-          title="Account & Ledger Profile"
-          subtitle={`${profile.displayName} · ${profile.email || 'Signed in'}`}
+          title={readOnly ? 'Viewer Session & Ledger Info' : 'Account & Ledger Profile'}
+          subtitle={
+            readOnly
+              ? `Read-Only Viewer · ${viewerEmail || 'Signed in'}`
+              : `${profile.displayName} · ${profile.email || 'Signed in'}`
+          }
         />
         {openSections.account && (
           <div className="px-4 sm:px-6 pb-5 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-4">
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              {profile.email} · {allEntriesCount} total synced entries · Currency: PKR (Rs.)
-            </p>
-            <form onSubmit={handlePrefsSubmit} className="space-y-4">
-              {prefError && (
-                <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 p-3 text-xs font-medium text-rose-800 dark:text-rose-200">
-                  {prefError}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label htmlFor="pref-title" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Ledger Title
-                  </label>
-                  <input
-                    id="pref-title"
-                    type="text"
-                    required
-                    maxLength={VALIDATION_LIMITS.LEDGER_TITLE_MAX}
-                    value={ledgerTitle}
-                    onChange={(e) => setLedgerTitle(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
-                  />
+            {readOnly ? (
+              <div className="space-y-4">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-4 space-y-2 text-xs">
+                  <p className="text-slate-600 dark:text-slate-300">
+                    <strong className="text-slate-900 dark:text-white">Viewing Ledger:</strong>{' '}
+                    {profile.ledgerTitle} ({profile.displayName} · {profile.email})
+                  </p>
+                  <p className="text-slate-600 dark:text-slate-300">
+                    <strong className="text-slate-900 dark:text-white">Signed-In Account:</strong>{' '}
+                    {viewerEmail || 'Authorized Viewer'}
+                  </p>
+                  <p className="text-slate-500 dark:text-slate-400">
+                    Access level: Strict Read-Only Mode · {allEntriesCount} entries visible · Currency: PKR (Rs.)
+                  </p>
                 </div>
 
-                <div>
-                  <label htmlFor="pref-name" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                    Display Name
-                  </label>
-                  <input
-                    id="pref-name"
-                    type="text"
-                    required
-                    maxLength={VALIDATION_LIMITS.DISPLAY_NAME_MAX}
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
-                  />
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={onSignOut}
+                    className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <LogOut className="w-4 h-4" />
+                    <span>Sign Out</span>
+                  </button>
                 </div>
               </div>
+            ) : (
+              <>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {profile.email} · {allEntriesCount} total synced entries · Currency: PKR (Rs.)
+                </p>
+                <form onSubmit={handlePrefsSubmit} className="space-y-4">
+                  {prefError && (
+                    <div className="rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 p-3 text-xs font-medium text-rose-800 dark:text-rose-200">
+                      {prefError}
+                    </div>
+                  )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="submit"
-                  disabled={prefSaving}
-                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-teal-700 text-sm font-semibold text-white hover:bg-slate-800 dark:hover:bg-teal-600 disabled:opacity-60 transition-colors cursor-pointer"
-                >
-                  {prefSaving ? 'Saving...' : prefSaved ? 'Preferences Saved' : 'Save Preferences'}
-                </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label htmlFor="pref-title" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                        Ledger Title
+                      </label>
+                      <input
+                        id="pref-title"
+                        type="text"
+                        required
+                        maxLength={VALIDATION_LIMITS.LEDGER_TITLE_MAX}
+                        value={ledgerTitle}
+                        onChange={(e) => setLedgerTitle(e.target.value)}
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
 
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            </form>
+                    <div>
+                      <label htmlFor="pref-name" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                        Display Name
+                      </label>
+                      <input
+                        id="pref-name"
+                        type="text"
+                        required
+                        maxLength={VALIDATION_LIMITS.DISPLAY_NAME_MAX}
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm text-slate-900 dark:text-slate-100 focus:border-teal-600 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      type="submit"
+                      disabled={prefSaving}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-slate-900 dark:bg-teal-700 text-sm font-semibold text-white hover:bg-slate-800 dark:hover:bg-teal-600 disabled:opacity-60 transition-colors cursor-pointer"
+                    >
+                      {prefSaving ? 'Saving...' : prefSaved ? 'Preferences Saved' : 'Save Preferences'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={onSignOut}
+                      className="min-h-[44px] flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      <span>Sign Out</span>
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
           </div>
         )}
       </section>
@@ -1007,8 +1046,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <AccordionHeader
           id="sync_ota"
           icon={!isOnline ? CloudOff : isSyncing ? RefreshCw : CheckCircle2}
-          title="App Updates & Offline Sync"
-          subtitle={`Version ${runningOtaVersion} · ${!isOnline ? 'Offline Mode' : pendingSyncCount > 0 ? `${pendingSyncCount} pending` : 'Synced'}`}
+          title={readOnly ? 'App Updates & Live Status' : 'App Updates & Offline Sync'}
+          subtitle={
+            readOnly
+              ? `Version ${runningOtaVersion} · ${!isOnline ? 'Offline Cache' : 'Live Read-Only Sync'}`
+              : `Version ${runningOtaVersion} · ${!isOnline ? 'Offline Mode' : pendingSyncCount > 0 ? `${pendingSyncCount} pending` : 'Synced'}`
+          }
           badge={pendingOtaUpdate ? `v${pendingOtaUpdate.version} Ready` : undefined}
           iconClass={
             !isOnline
@@ -1018,27 +1061,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         />
         {openSections.sync_ota && (
           <div className="px-4 sm:px-6 pb-5 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-5">
-            {/* Offline Sync Control */}
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                    Offline IndexedDB &amp; Cloud Sync
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Entries, Waqas Loan, Uni Fees, Accounts, and compressed photos queue offline and auto-sync online.
-                  </p>
+            {!readOnly && (
+              /* Offline Sync Control */
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Offline IndexedDB &amp; Cloud Sync
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Entries, Waqas Loan, Uni Fees, Accounts, and compressed photos queue offline and auto-sync online.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSyncing}
+                    onClick={handleManualSyncClick}
+                    className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                    <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  disabled={isSyncing}
-                  onClick={handleManualSyncClick}
-                  className="min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60 transition-colors cursor-pointer whitespace-nowrap"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                  <span>{isSyncing ? 'Syncing...' : 'Sync Now'}</span>
-                </button>
-              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div className="rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 px-3.5 py-2.5">
@@ -1078,9 +1122,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             {/* Over-The-Air (OTA) Live Updates */}
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+            <div className={`${!readOnly ? 'pt-4 border-t border-slate-100 dark:border-slate-800' : ''} space-y-3`}>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -1144,15 +1189,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         )}
       </section>
 
-      {/* 4. Quick-Log Templates, Uni Fee, Accounts & Categories */}
-      <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
-        <AccordionHeader
-          id="ledgers_data"
-          icon={Landmark}
-          title="Quick-Log, Uni Fee, Accounts & Categories"
-          subtitle={`${quickLogTemplates.length} templates · ${accounts.length} accounts · ${categories.length} categories`}
-        />
-        {openSections.ledgers_data && (
+      {/* 4. Quick-Log Templates, Uni Fee, Accounts & Categories (Owner Only) */}
+      {!readOnly && (
+        <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+          <AccordionHeader
+            id="ledgers_data"
+            icon={Landmark}
+            title="Quick-Log, Uni Fee, Accounts & Categories"
+            subtitle={`${quickLogTemplates.length} templates · ${accounts.length} accounts · ${categories.length} categories`}
+          />
+          {openSections.ledgers_data && (
           <div className="px-4 sm:px-6 pb-6 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-6">
             {/* University Fee Ledger shortcut */}
             {onOpenUniversityFee && (
@@ -1772,34 +1818,60 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         )}
       </section>
+      )}
 
       {/* 5. Excel Backup, Import & Danger Zone */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
         <AccordionHeader
           id="backup_danger"
           icon={FileSpreadsheet}
-          title="Excel Backup, Import & Danger Zone"
-          subtitle="Import/export .xlsx workbooks, download import format, or reset vault"
+          title={readOnly ? 'Excel Export (.xlsx)' : 'Excel Backup, Import & Danger Zone'}
+          subtitle={
+            readOnly
+              ? 'Export a read-only .xlsx workbook of transactions, accounts & loans'
+              : 'Import/export .xlsx workbooks, download import format, or reset vault'
+          }
           iconClass="bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
         />
         {openSections.backup_danger && (
           <div className="px-4 sm:px-6 pb-6 pt-3 border-t border-slate-100 dark:border-slate-800 space-y-6">
-            <ExcelBackupImportSection
-              selectedMonth={selectedMonth}
-              monthEntriesCount={monthEntriesCount}
-              loansCount={loans.length}
-              existingEntries={allEntries}
-              existingLoans={loans}
-              existingAccounts={accounts}
-              currency={currency}
-              onExportExcel={onExportExcel}
-              onDownloadTemplate={onDownloadTemplate}
-              onConfirmImport={onConfirmImport}
-              onJumpToTransactions={onJumpToTransactions}
-            />
+            {readOnly ? (
+              <div className="rounded-2xl border border-emerald-200/80 dark:border-emerald-900 bg-emerald-50/50 dark:bg-emerald-950/20 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Export Monthly Excel Workbook
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5">
+                    Includes {monthEntriesCount} entries for {selectedMonth}, all accounts, and Waqas Loan records.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void onExportExcel()}
+                  className="min-h-[42px] inline-flex items-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 px-4 py-2 text-xs font-bold text-white cursor-pointer"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Export .xlsx</span>
+                </button>
+              </div>
+            ) : (
+              <>
+                <ExcelBackupImportSection
+                  selectedMonth={selectedMonth}
+                  monthEntriesCount={monthEntriesCount}
+                  loansCount={loans.length}
+                  existingEntries={allEntries}
+                  existingLoans={loans}
+                  existingAccounts={accounts}
+                  currency={currency}
+                  onExportExcel={onExportExcel}
+                  onDownloadTemplate={onDownloadTemplate}
+                  onConfirmImport={onConfirmImport}
+                  onJumpToTransactions={onJumpToTransactions}
+                />
 
-            {/* Danger Zone: Restore Vault to Zero */}
-            <div className="rounded-2xl bg-rose-50/40 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900 p-4 sm:p-5 space-y-4">
+                {/* Danger Zone: Restore Vault to Zero */}
+                <div className="rounded-2xl bg-rose-50/40 dark:bg-rose-950/20 border border-rose-200 dark:border-rose-900 p-4 sm:p-5 space-y-4">
               <div className="flex items-start gap-3 min-w-0">
                 <div className="w-10 h-10 rounded-2xl bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 flex items-center justify-center shrink-0">
                   <AlertTriangle className="w-5 h-5" />
@@ -1905,6 +1977,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </form>
               )}
             </div>
+              </>
+            )}
           </div>
         )}
       </section>

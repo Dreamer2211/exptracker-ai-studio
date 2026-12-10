@@ -19,5 +19,8 @@ export const DIRTY_DOZEN_CASES = [
   { id: 14, name: 'Transfer without destination account or self-transfer', path: '/users/userA/entries/e_transfer', expected: 'PERMISSION_DENIED' },
   { id: 15, name: 'Oversized attachment (>450KB) or invalid mimeType', path: '/users/userA/attachments/att1', expected: 'PERMISSION_DENIED' },
   { id: 16, name: 'University fee installment shadow field or >30 items', path: '/users/userA/universityFees/uf1', expected: 'PERMISSION_DENIED' },
+  { id: 17, name: 'Authorized viewer write attempt on owner ledger', path: '/users/userA/entries/e1', expected: 'PERMISSION_DENIED' },
+  { id: 18, name: 'Revoked viewer read attempt on owner ledger', path: '/users/userA/entries', expected: 'PERMISSION_DENIED' },
+  { id: 19, name: 'Non-owner write or hijack on viewerAccess directory', path: '/viewerAccess/viewer@example.com', expected: 'PERMISSION_DENIED' },
 ] as const;
 

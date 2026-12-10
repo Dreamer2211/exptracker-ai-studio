@@ -37,6 +37,7 @@ interface RecurringViewProps {
   monthlyConfigs: Record<string, MonthlyConfig>;
   selectedMonth: string;
   currency: string;
+  readOnly?: boolean;
   onAddNew: () => void;
   onEdit: (rule: RecurringRule) => void;
   onToggleActive: (rule: RecurringRule, active: boolean) => Promise<void>;
@@ -83,6 +84,7 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
   monthlyConfigs,
   selectedMonth,
   currency,
+  readOnly = false,
   onAddNew,
   onEdit,
   onToggleActive,
@@ -257,6 +259,7 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
   }, [rules, ruleFilter, searchQuery]);
 
   const handleSyncClick = async () => {
+    if (readOnly) return;
     setSyncing(true);
     setActionError(null);
     setSyncStatus(null);
@@ -275,6 +278,7 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
   };
 
   const handleToggleRule = async (rule: RecurringRule) => {
+    if (readOnly) return;
     setBusyRuleId(rule.id);
     setActionError(null);
     try {
@@ -287,6 +291,7 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
   };
 
   const handleDeleteRule = async (rule: RecurringRule, deleteFutureEntries: boolean) => {
+    if (readOnly) return;
     setBusyRuleId(rule.id);
     setActionError(null);
     try {
@@ -321,25 +326,27 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
             </p>
           </div>
 
-          <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={syncing || activeRules.length === 0}
-              onClick={handleSyncClick}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-teal-100 hover:bg-white/20 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncing ? 'animate-spin' : ''}`} />
-              <span>{syncing ? 'Populating...' : 'Populate Future Months'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onAddNew}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-500 transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <Plus className="w-4 h-4 shrink-0" />
-              <span>New Recurring</span>
-            </button>
-          </div>
+          {!readOnly && (
+            <div className="w-full sm:w-auto flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={syncing || activeRules.length === 0}
+                onClick={handleSyncClick}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-white/10 px-3.5 py-2 text-xs font-semibold text-teal-100 hover:bg-white/20 disabled:opacity-50 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${syncing ? 'animate-spin' : ''}`} />
+                <span>{syncing ? 'Populating...' : 'Populate Future Months'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onAddNew}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white hover:bg-teal-500 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>New Recurring</span>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* 4 Recurring KPI Tiles */}
@@ -657,14 +664,16 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={onAddNew}
-            className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
-            <span>Add Schedule</span>
-          </button>
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={onAddNew}
+              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400" />
+              <span>Add Schedule</span>
+            </button>
+          )}
         </div>
 
         {rules.length > 0 && (
@@ -721,7 +730,7 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
                 ? 'Define daily, weekly, or monthly rules such as rent, salary, internet bills, or travel passes to automatically populate future months and forecast cash flow.'
                 : 'Try adjusting your search or filter tabs.'}
             </p>
-            {rules.length === 0 && (
+            {!readOnly && rules.length === 0 && (
               <button
                 type="button"
                 onClick={onAddNew}
@@ -816,75 +825,76 @@ export const RecurringView: React.FC<RecurringViewProps> = ({
                           : `${isIncome ? '+' : '-'}${formatCurrency(rule.amount, currency)}`}
                       </p>
 
-                      {!isConfirmingDel ? (
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleToggleRule(rule)}
-                            title={rule.active ? 'Pause schedule' : 'Resume schedule'}
-                            aria-label={rule.active ? `Pause ${rule.title}` : `Resume ${rule.title}`}
-                            className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            {rule.active ? (
-                              <>
-                                <Pause className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                                <span>Pause</span>
-                              </>
-                            ) : (
-                              <>
-                                <Play className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                <span>Resume</span>
-                              </>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => onEdit(rule)}
-                            aria-label={`Edit ${rule.title}`}
-                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => setConfirmDeleteRuleId(rule.id)}
-                            aria-label={`Delete ${rule.title}`}
-                            className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => setConfirmDeleteRuleId(null)}
-                            className="min-h-[32px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleDeleteRule(rule, false)}
-                            className="min-h-[32px] px-2.5 rounded-lg border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
-                          >
-                            Rule Only
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isBusy}
-                            onClick={() => handleDeleteRule(rule, true)}
-                            className="min-h-[32px] px-2.5 rounded-lg bg-rose-600 text-[11px] font-bold text-white hover:bg-rose-700 cursor-pointer"
-                          >
-                            + Future Entries
-                          </button>
-                        </div>
-                      )}
+                      {!readOnly &&
+                        (!isConfirmingDel ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleToggleRule(rule)}
+                              title={rule.active ? 'Pause schedule' : 'Resume schedule'}
+                              aria-label={rule.active ? `Pause ${rule.title}` : `Resume ${rule.title}`}
+                              className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              {rule.active ? (
+                                <>
+                                  <Pause className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                                  <span>Pause</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Play className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                                  <span>Resume</span>
+                                </>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => onEdit(rule)}
+                              aria-label={`Edit ${rule.title}`}
+                              className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-teal-700 dark:hover:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/40 cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteRuleId(rule.id)}
+                              aria-label={`Delete ${rule.title}`}
+                              className="min-h-[34px] min-w-[34px] flex items-center justify-center rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteRuleId(null)}
+                              className="min-h-[32px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDeleteRule(rule, false)}
+                              className="min-h-[32px] px-2.5 rounded-lg border border-rose-200 dark:border-rose-800 bg-white dark:bg-slate-800 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                            >
+                              Rule Only
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleDeleteRule(rule, true)}
+                              className="min-h-[32px] px-2.5 rounded-lg bg-rose-600 text-[11px] font-bold text-white hover:bg-rose-700 cursor-pointer"
+                            >
+                              + Future Entries
+                            </button>
+                          </div>
+                        ))}
                     </div>
                   </div>
                 </div>

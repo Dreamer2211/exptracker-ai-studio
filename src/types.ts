@@ -7,6 +7,19 @@ export type RecurringFrequency = 'daily' | 'weekly' | 'monthly';
 export type UniversityFeeStatus = 'paid' | 'partial' | 'pending';
 export type AttachmentParentType = 'entry' | 'universityFee';
 export type AppThemeMode = 'light' | 'dark';
+export type UserRole = 'owner' | 'viewer';
+
+export interface ViewerAccessRecord {
+  id: string; // normalized lowercase viewer email
+  ownerUid: string;
+  ownerEmail: string;
+  viewerEmail: string;
+  label: string;
+  role: 'viewer';
+  active: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
 
 export interface LedgerEntry {
   id: string;
@@ -315,6 +328,8 @@ export const VALIDATION_LIMITS = {
   UNI_INSTALLMENT_LABEL_MAX: 40,
   UNI_MAX_INSTALLMENTS: 30,
   ATTACHMENT_DATA_URL_MAX: 450000,
+  VIEWER_LABEL_MAX: 80,
+  EMAIL_MAX: 200,
   DATE_PATTERN: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/,
   MONTH_KEY_PATTERN: /^[0-9]{4}-[0-9]{2}$/,
   CURRENCY_PATTERN: /^[A-Z]{3}$/,

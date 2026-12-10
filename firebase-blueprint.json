@@ -1133,6 +1133,68 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "ViewerAccess": {
+      "title": "ViewerAccess",
+      "description": "Authorized read-only viewer access record keyed by normalized lowercase email linking a signed-in viewer to an owner's ledger",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the ledger owner"
+        },
+        "ownerEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200,
+          "description": "Email address of the ledger owner"
+        },
+        "viewerEmail": {
+          "type": "string",
+          "format": "email",
+          "minLength": 3,
+          "maxLength": 200,
+          "description": "Normalized lowercase email address of the authorized viewer"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Friendly name or relationship label for the viewer"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["viewer"],
+          "description": "Fixed read-only role"
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether read-only access is currently active"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ownerEmail",
+        "viewerEmail",
+        "label",
+        "role",
+        "active",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -1140,61 +1202,67 @@
       "schema": {
         "$ref": "#/entities/UserProfile"
       },
-      "description": "Private user profile and ledger configuration; strictly owner-only access"
+      "description": "Private user profile and ledger configuration; owner read/write, active authorized viewer read-only"
     },
     "/users/{userId}/categories/{categoryId}": {
       "schema": {
         "$ref": "#/entities/UserCategory"
       },
-      "description": "User's custom income and expense categories with subcategories; strictly owner-only access"
+      "description": "User's custom income and expense categories with subcategories; owner read/write, active authorized viewer read-only"
     },
     "/users/{userId}/accounts/{accountId}": {
       "schema": {
         "$ref": "#/entities/UserAccount"
       },
-      "description": "User's financial accounts (Cash, JazzCash/EasyPaisa, Bank) with opening balances; strictly owner-only access"
+      "description": "User's financial accounts (Cash, JazzCash/EasyPaisa, Bank) with opening balances; owner read/write, active authorized viewer read-only"
     },
     "/users/{userId}/monthlyConfigs/{monthKey}": {
       "schema": {
         "$ref": "#/entities/MonthlyConfig"
       },
-      "description": "User's per-month opening balances and category budgets; strictly owner-only access"
+      "description": "User's per-month opening balances and category budgets; owner read/write, active authorized viewer read-only"
     },
     "/users/{userId}/entries/{entryId}": {
       "schema": {
         "$ref": "#/entities/LedgerEntry"
       },
-      "description": "User's private income, expense, and internal transfer entries; strictly owner-only read and write"
+      "description": "User's private income, expense, and internal transfer entries; owner read/write, active authorized viewer read-only"
     },
     "/users/{userId}/waqasLoans/{loanId}": {
       "schema": {
         "$ref": "#/entities/WaqasLoanEntry"
       },
-      "description": "User's Waqas Loan ledger entries (Lent/Outflow and Repayment/Inflow); strictly owner-only access"
+      "description": "User's Waqas Loan ledger entries (Lent/Outflow and Repayment/Inflow); owner read/write, active authorized viewer read-only"
     },
     "/users/{userId}/recurringRules/{ruleId}": {
       "schema": {
         "$ref": "#/entities/RecurringRule"
       },
-      "description": "User's daily, weekly, and monthly recurring transaction schedules; strictly owner-only access"
+      "description": "User's daily, weekly, and monthly recurring transaction schedules; owner read/write, active authorized viewer read-only"
     },
     "/users/{userId}/universityFees/{feeId}": {
       "schema": {
         "$ref": "#/entities/UniversityFeeEntry"
       },
-      "description": "User's customizable university fee / challan ledger entries; strictly owner-only access"
+      "description": "User's customizable university fee / challan ledger entries; owner read/write, active authorized viewer read-only"
     },
     "/users/{userId}/universityFeeSettings/{configId}": {
       "schema": {
         "$ref": "#/entities/UniversityFeeSettings"
       },
-      "description": "User's institution, program, target fee, and custom fee heads configuration; strictly owner-only access"
+      "description": "User's institution, program, target fee, and custom fee heads configuration; owner read/write, active authorized viewer read-only"
     },
     "/users/{userId}/attachments/{attachmentId}": {
       "schema": {
         "$ref": "#/entities/AttachmentRecord"
       },
-      "description": "Compressed JPEG receipt and challan photo attachments synced per user; strictly owner-only access"
+      "description": "Compressed JPEG receipt and challan photo attachments synced per user; owner read/write, active authorized viewer read-only"
+    },
+    "/viewerAccess/{viewerEmail}": {
+      "schema": {
+        "$ref": "#/entities/ViewerAccess"
+      },
+      "description": "Authorized read-only viewer directory linking signed-in viewer emails to an owner UID"
     },
     "/sharedLedgers/{shareToken}": {
       "schema": {

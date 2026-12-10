@@ -53,6 +53,7 @@ interface MonthlySummaryViewProps {
   categories: UserCategory[];
   currency: string;
   readOnly?: boolean;
+  viewerMode?: boolean;
   showLoanSummary?: boolean;
   upcomingDuesNode?: React.ReactNode;
   loanStats?: {
@@ -111,6 +112,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
   categories,
   currency,
   readOnly = false,
+  viewerMode = false,
   showLoanSummary = true,
   upcomingDuesNode,
   loanStats,
@@ -127,7 +129,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
 }) => {
   const { maskBalances } = useAppPreferences();
   const prefersReducedMotion = useReducedMotion();
-  const shouldMask = !readOnly && maskBalances;
+  const shouldMask = (!readOnly || viewerMode) && maskBalances;
   const fmt = (amount: number) => (shouldMask ? 'Rs. •••••' : formatCurrency(amount, currency));
 
   const openingBalance = monthlyConfig?.openingBalance || 0;
@@ -528,10 +530,10 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
       </div>
 
       {/* Upcoming Dues Card */}
-      {!readOnly && upcomingDuesNode}
+      {(!readOnly || viewerMode) && upcomingDuesNode}
 
       {/* Dedicated Category Budget Alerts (80% & 100% Limits) */}
-      {!readOnly && budgetAlertsEnabled && !budgetAlertsDismissed && budgetAlerts.length > 0 && (
+      {(!readOnly || viewerMode) && budgetAlertsEnabled && !budgetAlertsDismissed && budgetAlerts.length > 0 && (
         <BudgetAlertsPanel
           alerts={budgetAlerts}
           monthKey={selectedMonth}
@@ -541,7 +543,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
             onSelectCategory ? (cat) => onSelectCategory(cat, 'expense') : undefined
           }
           onEditBudgets={
-            onSaveMonthlyConfig ? () => handleStartEditBudgets() : undefined
+            !readOnly && onSaveMonthlyConfig ? () => handleStartEditBudgets() : undefined
           }
           onDismiss={() => setBudgetAlertsDismissed(true)}
         />
@@ -1587,7 +1589,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
       )}
 
       {/* Accounts Overview Strip */}
-      {!readOnly && accountSummaries && accountSummaries.length > 0 && (
+      {(!readOnly || viewerMode) && accountSummaries && accountSummaries.length > 0 && (
         <section
           aria-label="Accounts and Live PKR Balances"
           className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-sm min-w-0 overflow-hidden"
@@ -1618,7 +1620,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
                 onClick={onOpenAccountsTab}
                 className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-1.5 text-xs font-semibold text-teal-700 dark:text-teal-400 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <span>Manage Accounts</span>
+                <span>{readOnly ? 'View Accounts' : 'Manage Accounts'}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             )}

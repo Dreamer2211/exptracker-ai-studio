@@ -38,6 +38,7 @@ interface AnalyticsViewProps {
   monthlyConfig?: MonthlyConfig | null;
   currency: string;
   readOnly?: boolean;
+  viewerMode?: boolean;
   recurringRules?: RecurringRule[];
   universityFees?: UniversityFeeEntry[];
   totalWalletBalance?: number | null;
@@ -57,6 +58,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   monthlyConfig = null,
   currency,
   readOnly = false,
+  viewerMode = false,
   recurringRules = [],
   universityFees = [],
   totalWalletBalance = null,
@@ -68,12 +70,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
 }) => {
   const { maskBalances } = useAppPreferences();
   const prefersReducedMotion = useReducedMotion();
-  const shouldMask = !readOnly && maskBalances;
+  const shouldMask = (!readOnly || viewerMode) && maskBalances;
   const fmt = (amount: number) => (shouldMask ? 'Rs. •••••' : formatCurrency(amount, currency));
 
   const [focusType, setFocusType] = useState<CategoryType>('expense');
   const [horizonMonths, setHorizonMonths] = useState<6 | 12>(6);
-  const canShowForecast = !readOnly && totalWalletBalance !== null;
+  const canShowForecast = (!readOnly || viewerMode) && totalWalletBalance !== null;
   const [cashflowMode, setCashflowMode] = useState<'combined' | 'forecast' | 'trend'>('combined');
   const [activeForecastMonth, setActiveForecastMonth] = useState<string | null>(null);
 
@@ -480,7 +482,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
       </div>
 
       {/* Active Category Budget Alerts (80% & 100%) */}
-      {!readOnly && budgetAlertsEnabled && budgetAlerts.length > 0 && (
+      {(!readOnly || viewerMode) && budgetAlertsEnabled && budgetAlerts.length > 0 && (
         <BudgetAlertsPanel
           alerts={budgetAlerts}
           monthKey={selectedMonth}
@@ -2156,7 +2158,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                             onClick={onOpenRecurring}
                             className="inline-flex items-center gap-1 font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
                           >
-                            <span>Manage Recurring Schedules</span>
+                            <span>{readOnly ? 'View Recurring Schedules' : 'Manage Recurring Schedules'}</span>
                             <ArrowRight className="w-3.5 h-3.5" />
                           </button>
                         )}

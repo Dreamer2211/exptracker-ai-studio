@@ -17,6 +17,8 @@ import {
   HandCoins,
   Home,
   Landmark,
+  Lock,
+  LogOut,
   MoreHorizontal,
   PieChart,
   Plus,
@@ -64,14 +66,19 @@ import {
   enableScopedShareLink,
   ensureUserProfile,
   generateNextCode,
+  grantViewerAccessByEmail,
   importWorkbookBatch,
   isLikelyOfflineError,
   normalizeUniversityFeeRecord,
+  provisionViewerEmailPasswordAccount,
   resolveUniversityFeeInstallments,
+  resolveUserViewerAccess,
   restoreDefaultCategories,
   restoreVaultToZero,
+  revokeViewerAccess,
   seedDefaultAccountsIfEmpty,
   seedDefaultCategoriesIfEmpty,
+  subscribeAuthorizedViewers,
   subscribeMonthlyConfigs,
   subscribePrivateEntries,
   subscribeRecurringRules,
@@ -81,9 +88,12 @@ import {
   subscribeUserAttachments,
   subscribeUserCategories,
   subscribeUserProfile,
+  subscribeViewerSelfAccess,
   subscribeWaqasLoans,
   syncRecurringRulesHorizon,
+  toggleViewerAccess,
 } from './services/ledgerService';
+import { setWriteAccessState } from './services/writeGuard';
 import {
   computeCategoryBudgetAlerts,
   evaluateEntryBudgetImpact,
@@ -162,6 +172,8 @@ import {
   type UserAccountInput,
   type UserCategory,
   type UserProfile,
+  type UserRole,
+  type ViewerAccessRecord,
   type WaqasLoanCompanionExpense,
   type WaqasLoanEntry,
   type WaqasLoanInput,
@@ -239,6 +251,31 @@ export default function App() {
 
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
+  const [userRole, setUserRole] = useState<UserRole>(() => cachedUser?.role || 'owner');
+  const [activeLedgerUid, setActiveLedgerUid] = useState<string | null>(
+    () => cachedUser?.activeLedgerUid || cachedUser?.uid || null
+  );
+  const [viewerAccessInfo, setViewerAccessInfo] = useState<ViewerAccessRecord | null>(() =>
+    cachedUser?.role === 'viewer' && cachedUser.activeLedgerUid
+      ? {
+          id: (cachedUser.email || '').toLowerCase(),
+          viewerEmail: (cachedUser.email || '').toLowerCase(),
+          ownerUid: cachedUser.activeLedgerUid,
+          ownerEmail: cachedUser.ownerEmail || '',
+          label: cachedUser.viewerLabel || '',
+          role: 'viewer',
+          active: true,
+          createdAt: '',
+        }
+      : null
+  );
+  const [authorizedViewers, setAuthorizedViewers] = useState<ViewerAccessRecord[]>([]);
+  const [roleResolving, setRoleResolving] = useState(false);
+  const [roleResolvedUid, setRoleResolvedUid] = useState<string | null>(
+    () => cachedUser?.uid || null
+  );
+  const [viewerRevokedMessage, setViewerRevokedMessage] = useState<string | null>(null);
+
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [entries, setEntries] = useState<LedgerEntry[]>([]);
   const [loans, setLoans] = useState<WaqasLoanEntry[]>([]);
@@ -327,7 +364,24 @@ export default function App() {
   profileRef.current = profile;
 
   const activeShareToken = urlShareToken || previewToken;
-  const effectiveUid = user?.uid || cachedUser?.uid || null;
+  const effectiveActorUid = user?.uid || cachedUser?.uid || null;
+  const effectiveUid = activeLedgerUid || effectiveActorUid;
+  const isReadOnlyViewer = !activeShareToken && userRole === 'viewer';
+  const isRoleReadyForUser = !user || roleResolvedUid === user.uid;
+
+  useEffect(() => {
+    setWriteAccessState({
+      role: userRole,
+      actorUid: effectiveActorUid,
+      ledgerUid: effectiveUid,
+    });
+  }, [userRole, effectiveActorUid, effectiveUid]);
+
+  useEffect(() => {
+    if (isReadOnlyViewer && activeTab === 'backup') {
+      setActiveTab('summary');
+    }
+  }, [isReadOnlyViewer, activeTab]);
 
   const applySnapshotToState = useCallback((snapshot: CachedLedgerSnapshot) => {
     if (snapshot.profile) {
@@ -368,7 +422,15 @@ export default function App() {
 
   // Auto-migrate legacy paired -OUT / -IN transfer entries into unified Transfer records
   useEffect(() => {
-    if (dataLoading || !effectiveUid || activeShareToken) return;
+    if (
+      dataLoading ||
+      !effectiveUid ||
+      activeShareToken ||
+      isReadOnlyViewer ||
+      !isRoleReadyForUser
+    ) {
+      return;
+    }
     const pairs = detectPairedLegacyTransfers(entries);
     if (pairs.length === 0) return;
 
@@ -391,7 +453,15 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [dataLoading, effectiveUid, activeShareToken, entries, applySnapshotToState]);
+  }, [
+    dataLoading,
+    effectiveUid,
+    activeShareToken,
+    isReadOnlyViewer,
+    isRoleReadyForUser,
+    entries,
+    applySnapshotToState,
+  ]);
 
   useEffect(() => {
     if (!actionToast) return;
@@ -448,9 +518,20 @@ export default function App() {
     };
   }, []);
 
-  // Execute queued shortcut once user is authenticated and unlocked
+  // Execute queued shortcut once user is authenticated and unlocked (Owner only)
   useEffect(() => {
-    if (!pendingShortcutType || !effectiveUid || activeShareToken || biometricLocked || tourOpen) {
+    if (
+      !pendingShortcutType ||
+      !effectiveUid ||
+      activeShareToken ||
+      biometricLocked ||
+      tourOpen ||
+      !isRoleReadyForUser
+    ) {
+      return;
+    }
+    if (isReadOnlyViewer) {
+      setPendingShortcutType(null);
       return;
     }
     setMoreDrawerOpen(false);
@@ -462,7 +543,15 @@ export default function App() {
     setQuickLogInitialType(pendingShortcutType);
     setQuickLogOpen(true);
     setPendingShortcutType(null);
-  }, [pendingShortcutType, effectiveUid, activeShareToken, biometricLocked, tourOpen]);
+  }, [
+    pendingShortcutType,
+    effectiveUid,
+    activeShareToken,
+    biometricLocked,
+    tourOpen,
+    isReadOnlyViewer,
+    isRoleReadyForUser,
+  ]);
 
   // Auth listener with instant cached boot
   useEffect(() => {
@@ -471,6 +560,9 @@ export default function App() {
       setAuthReady(true);
       if (firebaseUser) {
         explicitSignOutRef.current = false;
+        setViewerRevokedMessage(null);
+        const prevCached = getCachedUserSnapshot();
+        const sameActor = prevCached?.uid === firebaseUser.uid;
         const snapshot: CachedUserSnapshot = {
           uid: firebaseUser.uid,
           email: firebaseUser.email || '',
@@ -478,6 +570,12 @@ export default function App() {
             firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Personal User',
           photoURL: firebaseUser.photoURL || '',
           lastLoginAt: Date.now(),
+          ...(sameActor && prevCached?.role ? { role: prevCached.role } : {}),
+          ...(sameActor && prevCached?.activeLedgerUid
+            ? { activeLedgerUid: prevCached.activeLedgerUid }
+            : {}),
+          ...(sameActor && prevCached?.ownerEmail ? { ownerEmail: prevCached.ownerEmail } : {}),
+          ...(sameActor && prevCached?.viewerLabel ? { viewerLabel: prevCached.viewerLabel } : {}),
         };
         saveCachedUserSnapshot(snapshot);
         setCachedUser(snapshot);
@@ -487,6 +585,14 @@ export default function App() {
         if (explicitSignOutRef.current || onlineNow || !stored) {
           clearCachedUserSnapshot();
           setCachedUser(null);
+          setUserRole('owner');
+          setActiveLedgerUid(null);
+          setViewerAccessInfo(null);
+          setAuthorizedViewers([]);
+          setRoleResolvedUid(null);
+          setRoleResolving(false);
+          setViewerRevokedMessage(null);
+          setWriteAccessState({ role: 'owner', actorUid: null, ledgerUid: null });
           setProfile(null);
           setEntries([]);
           setLoans([]);
@@ -508,12 +614,165 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // Auto-open interactive tour once for first-time authenticated users
+  // Resolve Owner vs Authorized Read-Only Viewer role on sign-in / startup
   useEffect(() => {
-    if (!tourCompleted && effectiveUid && !activeShareToken && !biometricLocked && !dataLoading) {
+    if (!user || urlShareToken) return;
+    let active = true;
+
+    const resolveRole = async () => {
+      setRoleResolving(true);
+      const prevCached = getCachedUserSnapshot();
+      const onlineNow = await getNetworkOnlineStatus();
+      if (!active) return;
+
+      let resolvedRole: UserRole = 'owner';
+      let resolvedLedgerUid = user.uid;
+      let resolvedRecord: ViewerAccessRecord | null = null;
+
+      if (onlineNow) {
+        try {
+          resolvedRecord = await resolveUserViewerAccess(user.email, user.uid);
+        } catch {
+          // Fall back cleanly if offline or unreachable
+          if (
+            prevCached?.uid === user.uid &&
+            prevCached.role === 'viewer' &&
+            prevCached.activeLedgerUid
+          ) {
+            resolvedRole = 'viewer';
+            resolvedLedgerUid = prevCached.activeLedgerUid;
+            resolvedRecord = {
+              id: (user.email || '').toLowerCase(),
+              viewerEmail: (user.email || '').toLowerCase(),
+              ownerUid: prevCached.activeLedgerUid,
+              ownerEmail: prevCached.ownerEmail || '',
+              label: prevCached.viewerLabel || '',
+              role: 'viewer',
+              active: true,
+              createdAt: '',
+            };
+          }
+        }
+      } else if (
+        prevCached?.uid === user.uid &&
+        prevCached.role === 'viewer' &&
+        prevCached.activeLedgerUid
+      ) {
+        resolvedRecord = {
+          id: (user.email || '').toLowerCase(),
+          viewerEmail: (user.email || '').toLowerCase(),
+          ownerUid: prevCached.activeLedgerUid,
+          ownerEmail: prevCached.ownerEmail || '',
+          label: prevCached.viewerLabel || '',
+          role: 'viewer',
+          active: true,
+          createdAt: '',
+        };
+      }
+
+      if (!active) return;
+
+      if (resolvedRecord && resolvedRecord.active && resolvedRecord.ownerUid !== user.uid) {
+        resolvedRole = 'viewer';
+        resolvedLedgerUid = resolvedRecord.ownerUid;
+      }
+
+      setWriteAccessState({
+        role: resolvedRole,
+        actorUid: user.uid,
+        ledgerUid: resolvedLedgerUid,
+      });
+      setUserRole(resolvedRole);
+      setActiveLedgerUid(resolvedLedgerUid);
+      setViewerAccessInfo(resolvedRole === 'viewer' ? resolvedRecord : null);
+      setViewerRevokedMessage(null);
+      setRoleResolvedUid(user.uid);
+      setRoleResolving(false);
+
+      const nextCached: CachedUserSnapshot = {
+        uid: user.uid,
+        email: user.email || '',
+        displayName: user.displayName || user.email?.split('@')[0] || 'Personal User',
+        photoURL: user.photoURL || '',
+        lastLoginAt: Date.now(),
+        role: resolvedRole,
+        activeLedgerUid: resolvedLedgerUid,
+        ...(resolvedRole === 'viewer' && resolvedRecord
+          ? {
+              ownerEmail: resolvedRecord.ownerEmail,
+              viewerLabel: resolvedRecord.label,
+            }
+          : {}),
+      };
+      saveCachedUserSnapshot(nextCached);
+      setCachedUser(nextCached);
+    };
+
+    void resolveRole();
+    return () => {
+      active = false;
+    };
+  }, [user, urlShareToken]);
+
+  // Real-time listener to revoke/pause Read-Only Viewer access immediately if owner changes it
+  useEffect(() => {
+    if (!user || userRole !== 'viewer' || roleResolvedUid !== user.uid || urlShareToken) {
+      return;
+    }
+    return subscribeViewerSelfAccess(user.email || '', user.uid, (record) => {
+      if (!record || !record.active || record.ownerUid === user.uid) {
+        setProfile(null);
+        setEntries([]);
+        setLoans([]);
+        setMonthlyConfigs({});
+        setCategories([]);
+        setAccounts([]);
+        setRecurringRules([]);
+        setUniversityFees([]);
+        setUniversityFeeSettings(null);
+        setAttachments({});
+        setViewerRevokedMessage(
+          'Your read-only access to this ledger was paused or revoked by the owner.'
+        );
+      } else {
+        setViewerAccessInfo(record);
+      }
+    });
+  }, [user, userRole, roleResolvedUid, urlShareToken]);
+
+  // Owner-only real-time subscription to Authorized Viewers list
+  useEffect(() => {
+    if (!user || userRole !== 'owner' || roleResolvedUid !== user.uid || urlShareToken) {
+      setAuthorizedViewers([]);
+      return;
+    }
+    return subscribeAuthorizedViewers(user.uid, (list) => {
+      setAuthorizedViewers(list);
+    });
+  }, [user, userRole, roleResolvedUid, urlShareToken]);
+
+  // Auto-open interactive tour once for first-time authenticated owners
+  useEffect(() => {
+    if (
+      !tourCompleted &&
+      effectiveUid &&
+      !activeShareToken &&
+      !isReadOnlyViewer &&
+      isRoleReadyForUser &&
+      !biometricLocked &&
+      !dataLoading
+    ) {
       setTourOpen(true);
     }
-  }, [tourCompleted, effectiveUid, activeShareToken, biometricLocked, dataLoading]);
+  }, [
+    tourCompleted,
+    effectiveUid,
+    activeShareToken,
+    isReadOnlyViewer,
+    isRoleReadyForUser,
+    biometricLocked,
+    dataLoading,
+  ]);
 
   // Trigger biometric prompt on initial launch when locked
   useEffect(() => {
@@ -537,6 +796,8 @@ export default function App() {
   // Instant IndexedDB hydration & Cloud subscriptions
   useEffect(() => {
     if (!effectiveUid || urlShareToken) return;
+    if (user && roleResolvedUid !== user.uid) return;
+    if (viewerRevokedMessage) return;
     let active = true;
     let unsubProfile: (() => void) | undefined;
     let unsubEntries: (() => void) | undefined;
@@ -697,29 +958,31 @@ export default function App() {
           );
         });
 
-        // 3. Background cloud bootstrap & queue flush when online
-        try {
-          const onlineNow = await getNetworkOnlineStatus();
-          if (onlineNow && active) {
-            const initialProfile = await ensureUserProfile(user);
-            if (!active) return;
-            await persistCloudCollectionAndOverlay(effectiveUid!, { profile: initialProfile }).then(
-              (merged) => {
-                if (active) applySnapshotToState(merged);
+        // 3. Owner-only background cloud bootstrap & queue flush when online
+        if (!isReadOnlyViewer) {
+          try {
+            const onlineNow = await getNetworkOnlineStatus();
+            if (onlineNow && active) {
+              const initialProfile = await ensureUserProfile(user);
+              if (!active) return;
+              await persistCloudCollectionAndOverlay(effectiveUid!, { profile: initialProfile }).then(
+                (merged) => {
+                  if (active) applySnapshotToState(merged);
+                }
+              );
+              await Promise.all([
+                seedDefaultCategoriesIfEmpty(effectiveUid!),
+                seedDefaultAccountsIfEmpty(effectiveUid!),
+              ]);
+              if (active) {
+                await flushOfflineSyncQueue(effectiveUid!, initialProfile);
               }
-            );
-            await Promise.all([
-              seedDefaultCategoriesIfEmpty(effectiveUid!),
-              seedDefaultAccountsIfEmpty(effectiveUid!),
-            ]);
-            if (active) {
-              await flushOfflineSyncQueue(effectiveUid!, initialProfile);
             }
-          }
-        } catch (err) {
-          if (!active) return;
-          if (!isLikelyOfflineError(err)) {
-            setSyncNotice('Unable to refresh cloud settings right now. Offline cache remains active.');
+          } catch (err) {
+            if (!active) return;
+            if (!isLikelyOfflineError(err)) {
+              setSyncNotice('Unable to refresh cloud settings right now. Offline cache remains active.');
+            }
           }
         }
       }
@@ -740,15 +1003,33 @@ export default function App() {
       if (unsubUniSettings) unsubUniSettings();
       if (unsubAttachments) unsubAttachments();
     };
-  }, [effectiveUid, user, urlShareToken, applySnapshotToState, cachedUser]);
+  }, [
+    effectiveUid,
+    user,
+    urlShareToken,
+    isReadOnlyViewer,
+    roleResolvedUid,
+    viewerRevokedMessage,
+    applySnapshotToState,
+    cachedUser,
+  ]);
 
-  // Automatic flush whenever internet connectivity returns
+  // Automatic flush whenever internet connectivity returns (Owner only)
   useEffect(() => {
-    if (!user || !effectiveUid || urlShareToken || !isOnline) return;
+    if (
+      !user ||
+      !effectiveUid ||
+      urlShareToken ||
+      !isOnline ||
+      isReadOnlyViewer ||
+      roleResolvedUid !== user.uid
+    ) {
+      return;
+    }
     void flushOfflineSyncQueue(effectiveUid, profileRef.current);
-  }, [isOnline, user, effectiveUid, urlShareToken]);
+  }, [isOnline, user, effectiveUid, urlShareToken, isReadOnlyViewer, roleResolvedUid]);
 
-  // Foreground resume listener: flush offline sync, check OTA, and manage biometric shield/timeout
+  // Foreground resume listener: flush offline sync (owner only), check OTA, and manage biometric shield/timeout
   useEffect(() => {
     if (!effectiveUid || urlShareToken) return;
     let active = true;
@@ -757,7 +1038,13 @@ export default function App() {
     const triggerIfOnline = () => {
       if (!active) return;
       void getNetworkOnlineStatus().then((connected) => {
-        if (connected && active && user) {
+        if (
+          connected &&
+          active &&
+          user &&
+          !isReadOnlyViewer &&
+          roleResolvedUid === user.uid
+        ) {
           void flushOfflineSyncQueue(effectiveUid, profileRef.current);
         }
         if (connected && active && Capacitor.isNativePlatform()) {
@@ -814,7 +1101,7 @@ export default function App() {
         void appListenerHandle.remove();
       }
     };
-  }, [user, effectiveUid, urlShareToken]);
+  }, [user, effectiveUid, urlShareToken, isReadOnlyViewer, roleResolvedUid]);
 
   // Android Hardware Back Button hierarchy
   useEffect(() => {
@@ -904,9 +1191,19 @@ export default function App() {
     selectedAccountName,
   ]);
 
-  // Automatically populate upcoming recurring occurrences across future months when online
+  // Automatically populate upcoming recurring occurrences across future months when online (Owner only)
   useEffect(() => {
-    if (dataLoading || !user || !profile || urlShareToken || !isOnline) return;
+    if (
+      dataLoading ||
+      !user ||
+      !profile ||
+      urlShareToken ||
+      !isOnline ||
+      isReadOnlyViewer ||
+      roleResolvedUid !== user.uid
+    ) {
+      return;
+    }
     const activeRules = recurringRules.filter((r) => r.active);
     if (activeRules.length === 0) return;
 
@@ -941,7 +1238,18 @@ export default function App() {
       .finally(() => {
         syncInFlightRef.current = false;
       });
-  }, [dataLoading, user, profile, urlShareToken, isOnline, recurringRules, entries, selectedMonth]);
+  }, [
+    dataLoading,
+    user,
+    profile,
+    urlShareToken,
+    isOnline,
+    isReadOnlyViewer,
+    roleResolvedUid,
+    recurringRules,
+    entries,
+    selectedMonth,
+  ]);
 
   // Upcoming Dues & Native Local Notification Sync
   const upcomingDues = useMemo(
@@ -950,13 +1258,13 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!effectiveUid || activeShareToken) return;
+    if (!effectiveUid || activeShareToken || isReadOnlyViewer) return;
     void syncLocalDueNotifications(upcomingDues);
-  }, [upcomingDues, effectiveUid, activeShareToken]);
+  }, [upcomingDues, effectiveUid, activeShareToken, isReadOnlyViewer]);
 
   // Deduplicated native notifications for active 80% / 100% category budget alerts
   useEffect(() => {
-    if (!effectiveUid || activeShareToken || !budgetAlertsEnabled) return;
+    if (!effectiveUid || activeShareToken || isReadOnlyViewer || !budgetAlertsEnabled) return;
     const activeMonthKey = getCurrentMonthKey();
     const activeAlerts = computeCategoryBudgetAlerts(
       entries,
@@ -966,7 +1274,7 @@ export default function App() {
     for (const alert of activeAlerts) {
       void triggerCategoryBudgetNotificationIfNeeded(alert);
     }
-  }, [entries, monthlyConfigs, effectiveUid, activeShareToken, budgetAlertsEnabled]);
+  }, [entries, monthlyConfigs, effectiveUid, activeShareToken, isReadOnlyViewer, budgetAlertsEnabled]);
 
   const availableMonths = useMemo(() => {
     const set = new Set<string>([getCurrentMonthKey(), selectedMonth]);
@@ -1087,8 +1395,8 @@ export default function App() {
     );
   }
 
-  // Only show splash when no cached user exists yet and auth isn't resolved
-  if (!authReady && !cachedUser) {
+  // Only show splash when no cached user exists yet and auth isn't resolved, or while resolving viewer role
+  if ((!authReady && !cachedUser) || (user && roleResolving && !isRoleReadyForUser)) {
     return (
       <div className="min-h-screen bg-[#F4F7FA] dark:bg-slate-950 flex items-center justify-center p-6">
         <div className="text-center space-y-3">
@@ -1111,6 +1419,7 @@ export default function App() {
   const showBackgroundAuthSync = Boolean(cachedUser && !user && isOnline);
 
   const handleOpenNewEntry = (defaultMethod?: string) => {
+    if (isReadOnlyViewer) return;
     setEditingEntry(null);
     setDuplicateSource(null);
     setEntryDefaultMethod(defaultMethod);
@@ -1118,6 +1427,7 @@ export default function App() {
   };
 
   const handleOpenEditEntry = (entry: LedgerEntry) => {
+    if (isReadOnlyViewer) return;
     setEditingEntry(entry);
     setDuplicateSource(null);
     setEntryDefaultMethod(undefined);
@@ -1125,6 +1435,7 @@ export default function App() {
   };
 
   const handleDuplicateEntry = (entry: LedgerEntry) => {
+    if (isReadOnlyViewer) return;
     setEditingEntry(null);
     setDuplicateSource(entry);
     setEntryDefaultMethod(undefined);
@@ -1229,11 +1540,13 @@ export default function App() {
   };
 
   const handleOpenNewRecurring = () => {
+    if (isReadOnlyViewer) return;
     setEditingRecurringRule(null);
     setRecurringModalOpen(true);
   };
 
   const handleOpenEditRecurring = (rule: RecurringRule) => {
+    if (isReadOnlyViewer) return;
     setEditingRecurringRule(rule);
     setRecurringModalOpen(true);
   };
@@ -1315,11 +1628,13 @@ export default function App() {
   };
 
   const handleOpenNewLoan = () => {
+    if (isReadOnlyViewer) return;
     setEditingLoan(null);
     setLoanModalOpen(true);
   };
 
   const handleOpenEditLoan = (loan: WaqasLoanEntry) => {
+    if (isReadOnlyViewer) return;
     setEditingLoan(loan);
     setLoanModalOpen(true);
   };
@@ -1409,16 +1724,19 @@ export default function App() {
 
   // University Fee Handlers
   const handleOpenNewFee = () => {
+    if (isReadOnlyViewer) return;
     setEditingFee(null);
     setFeeModalOpen(true);
   };
 
   const handleOpenEditFee = (fee: UniversityFeeEntry) => {
+    if (isReadOnlyViewer) return;
     setEditingFee(normalizeUniversityFeeRecord(fee));
     setFeeModalOpen(true);
   };
 
   const handleOpenAddInstallment = (fee: UniversityFeeEntry) => {
+    if (isReadOnlyViewer) return;
     setInstallmentParentFee(normalizeUniversityFeeRecord(fee));
     setEditingInstallment(null);
     setInstallmentModalOpen(true);
@@ -1428,6 +1746,7 @@ export default function App() {
     fee: UniversityFeeEntry,
     installment: UniversityFeeInstallment
   ) => {
+    if (isReadOnlyViewer) return;
     setInstallmentParentFee(normalizeUniversityFeeRecord(fee));
     setEditingInstallment(installment);
     setInstallmentModalOpen(true);
@@ -1949,7 +2268,7 @@ export default function App() {
   };
 
   const handleManualSyncNow = async () => {
-    if (!effectiveUid) {
+    if (!effectiveUid || isReadOnlyViewer) {
       return { synced: 0, remaining: 0, error: null };
     }
     return flushOfflineSyncQueue(effectiveUid, profile);
@@ -1978,6 +2297,14 @@ export default function App() {
     explicitSignOutRef.current = true;
     clearCachedUserSnapshot();
     setCachedUser(null);
+    setUserRole('owner');
+    setActiveLedgerUid(null);
+    setViewerAccessInfo(null);
+    setAuthorizedViewers([]);
+    setRoleResolvedUid(null);
+    setRoleResolving(false);
+    setViewerRevokedMessage(null);
+    setWriteAccessState({ role: 'owner', actorUid: null, ledgerUid: null });
     setBiometricLocked(false);
     if (Capacitor.isNativePlatform()) {
       try {
@@ -1998,6 +2325,7 @@ export default function App() {
   };
 
   const handlePrimaryFabClick = () => {
+    if (isReadOnlyViewer) return;
     if (activeTab === 'loan') {
       handleOpenNewLoan();
     } else if (activeTab === 'recurring') {
@@ -2046,7 +2374,7 @@ export default function App() {
     if (pullDistance >= 60 && !pullRefreshing) {
       setPullRefreshing(true);
       void Promise.all([
-        handleManualSyncNow(),
+        !isReadOnlyViewer ? handleManualSyncNow() : Promise.resolve(),
         Capacitor.isNativePlatform() ? handleCheckOtaManual() : Promise.resolve(),
       ]).finally(() => {
         setPullRefreshing(false);
@@ -2057,6 +2385,39 @@ export default function App() {
     }
     pullStartYRef.current = null;
   };
+
+  if (viewerRevokedMessage && user) {
+    return (
+      <div className="min-h-screen bg-[#F4F7FA] dark:bg-slate-950 flex items-center justify-center p-5">
+        <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-lg text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 flex items-center justify-center mx-auto">
+            <Lock className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+              Viewer Access Unavailable
+            </h1>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              {viewerRevokedMessage}
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Signed in as {user.email}
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-xs font-bold text-white cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const currentMonthKey = getCurrentMonthKey();
 
@@ -2153,25 +2514,27 @@ export default function App() {
                 { id: 'backup', label: 'Share Links' },
                 { id: 'settings', label: 'Settings' },
               ] as const
-            ).map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  if (item.id === 'accounts' && activeTab !== 'accounts') {
-                    setSelectedAccountName(null);
-                  }
-                  setActiveTab(item.id);
-                }}
-                className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                  activeTab === item.id
-                    ? 'text-teal-700 dark:text-teal-400 font-bold border-b-2 border-teal-700 dark:border-teal-400'
-                    : 'hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+            )
+              .filter((item) => !isReadOnlyViewer || item.id !== 'backup')
+              .map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    if (item.id === 'accounts' && activeTab !== 'accounts') {
+                      setSelectedAccountName(null);
+                    }
+                    setActiveTab(item.id);
+                  }}
+                  className={`py-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    activeTab === item.id
+                      ? 'text-teal-700 dark:text-teal-400 font-bold border-b-2 border-teal-700 dark:border-teal-400'
+                      : 'hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
           </nav>
 
           {/* Zone 3: Balance Mask Toggle, Sync Status Pill & Actions */}
@@ -2193,7 +2556,12 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                if (isOnline && syncStatus.pendingCount > 0 && !syncStatus.isSyncing) {
+                if (
+                  !isReadOnlyViewer &&
+                  isOnline &&
+                  syncStatus.pendingCount > 0 &&
+                  !syncStatus.isSyncing
+                ) {
                   void handleManualSyncNow();
                 } else {
                   setActiveTab('settings');
@@ -2202,24 +2570,30 @@ export default function App() {
               aria-label={
                 !isOnline
                   ? `Offline mode, ${syncStatus.pendingCount} pending sync items`
-                  : syncStatus.isSyncing || showBackgroundAuthSync
-                    ? 'Syncing changes'
-                    : syncStatus.pendingCount > 0
-                      ? `${syncStatus.pendingCount} pending sync items`
-                      : 'All changes synced'
+                  : isReadOnlyViewer
+                    ? 'Read-only live view'
+                    : syncStatus.isSyncing || showBackgroundAuthSync
+                      ? 'Syncing changes'
+                      : syncStatus.pendingCount > 0
+                        ? `${syncStatus.pendingCount} pending sync items`
+                        : 'All changes synced'
               }
               className={`min-h-[30px] inline-flex items-center gap-1 rounded-full border px-2 sm:px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 !isOnline
                   ? 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                  : syncStatus.isSyncing || showBackgroundAuthSync
-                    ? 'border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300'
-                    : syncStatus.pendingCount > 0
-                      ? 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                      : 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                  : isReadOnlyViewer
+                    ? 'border-indigo-200 dark:border-indigo-800 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-800 dark:text-indigo-300'
+                    : syncStatus.isSyncing || showBackgroundAuthSync
+                      ? 'border-teal-200 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300'
+                      : syncStatus.pendingCount > 0
+                        ? 'border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                        : 'border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
               }`}
             >
               {!isOnline ? (
                 <CloudOff className="w-3 h-3 shrink-0" />
+              ) : isReadOnlyViewer ? (
+                <Lock className="w-3 h-3 shrink-0" />
               ) : syncStatus.isSyncing || showBackgroundAuthSync ? (
                 <RefreshCw className="w-3 h-3 animate-spin shrink-0" />
               ) : syncStatus.pendingCount > 0 ? (
@@ -2229,14 +2603,16 @@ export default function App() {
               )}
               <span>
                 {!isOnline
-                  ? syncStatus.pendingCount > 0
+                  ? syncStatus.pendingCount > 0 && !isReadOnlyViewer
                     ? `Offline · ${syncStatus.pendingCount}`
                     : 'Offline'
-                  : syncStatus.isSyncing || showBackgroundAuthSync
-                    ? 'Syncing...'
-                    : syncStatus.pendingCount > 0
-                      ? `${syncStatus.pendingCount} pending`
-                      : 'Synced'}
+                  : isReadOnlyViewer
+                    ? 'Read-Only'
+                    : syncStatus.isSyncing || showBackgroundAuthSync
+                      ? 'Syncing...'
+                      : syncStatus.pendingCount > 0
+                        ? `${syncStatus.pendingCount} pending`
+                        : 'Synced'}
               </span>
             </button>
 
@@ -2257,25 +2633,66 @@ export default function App() {
               <Settings className="w-4 h-4" />
             </button>
 
-            <button
-              type="button"
-              onClick={handlePrimaryFabClick}
-              className="hidden lg:inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>
-                {activeTab === 'loan'
-                  ? 'Add Loan Entry'
-                  : activeTab === 'recurring'
-                    ? 'New Recurring'
-                    : activeTab === 'unifee'
-                      ? 'Add Fee Challan'
-                      : 'Add Entry'}
-              </span>
-            </button>
+            {!isReadOnlyViewer && (
+              <button
+                type="button"
+                onClick={handlePrimaryFabClick}
+                className="hidden lg:inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>
+                  {activeTab === 'loan'
+                    ? 'Add Loan Entry'
+                    : activeTab === 'recurring'
+                      ? 'New Recurring'
+                      : activeTab === 'unifee'
+                        ? 'Add Fee Challan'
+                        : 'Add Entry'}
+                </span>
+              </button>
+            )}
           </div>
         </div>
       </header>
+
+      {/* Prominent Read-Only Viewer Mode Banner */}
+      {isReadOnlyViewer && (
+        <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 pt-3">
+          <div
+            role="status"
+            className="rounded-2xl bg-indigo-950 border border-indigo-800 text-white px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2.5"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-xl bg-indigo-800/80 text-indigo-200 flex items-center justify-center shrink-0">
+                <Lock className="w-3.5 h-3.5" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-white truncate">
+                  Viewing{' '}
+                  {profile?.displayName ||
+                    profile?.email ||
+                    viewerAccessInfo?.ownerEmail ||
+                    'Owner'}
+                  &apos;s Ledger (Read-Only Mode)
+                </p>
+                <p className="text-[11px] text-indigo-200/90 truncate">
+                  Signed in as {user?.email || cachedUser?.email || 'Viewer'}
+                  {viewerAccessInfo?.label ? ` · ${viewerAccessInfo.label}` : ''} · Edits and
+                  deletions are disabled
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleSignOut()}
+              className="min-h-[34px] inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white px-3 py-1 text-xs font-bold transition-colors shrink-0 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Non-intrusive Over-The-Air Update Ready Banner */}
       {readyOtaUpdate && !otaBannerDismissed && (
@@ -2408,11 +2825,14 @@ export default function App() {
                   previousMonthClosingBalance={previousMonthClosingBalance}
                   categories={categories}
                   currency={currency}
+                  readOnly={isReadOnlyViewer}
+                  viewerMode={isReadOnlyViewer}
                   showLoanSummary
                   upcomingDuesNode={
                     !dueBannerDismissed && upcomingDues.length > 0 ? (
                       <UpcomingDuesCard
                         dues={upcomingDues}
+                        readOnly={isReadOnlyViewer}
                         onDismiss={() => setDueBannerDismissed(true)}
                         onMarkFeePaid={handleMarkFeePaid}
                         onOpenUniversityFee={() => setActiveTab('unifee')}
@@ -2425,13 +2845,13 @@ export default function App() {
                   totalAccountsBalance={accountLedger.totalBalance}
                   onSelectAccount={handleSelectAccountAndOpen}
                   onSelectCategory={handleSelectCategoryAndOpen}
-                  onAddEntry={() => setQuickLogOpen(true)}
+                  onAddEntry={isReadOnlyViewer ? undefined : () => setQuickLogOpen(true)}
                   onOpenAccountsTab={() => {
                     setSelectedAccountName(null);
                     setActiveTab('accounts');
                   }}
                   onOpenBreakdownTab={() => setActiveTab('breakdown')}
-                  onSaveMonthlyConfig={handleSaveMonthlyConfig}
+                  onSaveMonthlyConfig={isReadOnlyViewer ? undefined : handleSaveMonthlyConfig}
                   onOpenLoanTab={() => setActiveTab('loan')}
                   budgetAlertsEnabled={budgetAlertsEnabled}
                 />
@@ -2442,9 +2862,11 @@ export default function App() {
                     <p className="text-sm font-bold text-slate-900 dark:text-white truncate">{ledgerTitle}</p>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words">
                       Currency: PKR (Rs.) ·{' '}
-                      {profile?.txShareEnabled || profile?.loanShareEnabled || profile?.shareEnabled
-                        ? 'Read-only share link(s) active'
-                        : 'Private ledger'}
+                      {isReadOnlyViewer
+                        ? 'Read-only viewer access'
+                        : profile?.txShareEnabled || profile?.loanShareEnabled || profile?.shareEnabled
+                          ? 'Read-only share link(s) active'
+                          : 'Private ledger'}
                     </p>
                   </div>
                   <div className="w-full sm:w-auto min-w-0 grid grid-cols-1 min-[360px]:grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2">
@@ -2477,7 +2899,9 @@ export default function App() {
                       className="min-h-[42px] sm:min-h-[38px] w-full sm:w-auto min-w-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
                     >
                       <Settings className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                      <span className="truncate">Excel &amp; Settings</span>
+                      <span className="truncate">
+                        {isReadOnlyViewer ? 'Export & Settings' : 'Excel & Settings'}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -2490,6 +2914,7 @@ export default function App() {
                 <TransactionList
                   entries={monthEntries}
                   currency={currency}
+                  readOnly={isReadOnlyViewer}
                   initialCategoryFilter={txFilterIntent}
                   attachments={attachments}
                   onPreviewAttachment={(att, title) =>
@@ -2499,7 +2924,7 @@ export default function App() {
                   onDuplicate={handleDuplicateEntry}
                   onDelete={setDeletingEntry}
                   onExportExcel={handleExportExcel}
-                  onAddFirst={() => setQuickLogOpen(true)}
+                  onAddFirst={isReadOnlyViewer ? undefined : () => setQuickLogOpen(true)}
                 />
               </div>
             )}
@@ -2511,6 +2936,7 @@ export default function App() {
                 monthlyConfigs={monthlyConfigs}
                 selectedMonth={selectedMonth}
                 currency={currency}
+                readOnly={isReadOnlyViewer}
                 onAddNew={handleOpenNewRecurring}
                 onEdit={handleOpenEditRecurring}
                 onToggleActive={handleToggleRecurringActive}
@@ -2540,6 +2966,7 @@ export default function App() {
                 selectedMonth={selectedMonth}
                 currency={currency}
                 selectedAccountName={selectedAccountName}
+                readOnly={isReadOnlyViewer}
                 onSelectAccount={setSelectedAccountName}
                 onAddAccount={handleAddAccount}
                 onUpdateAccount={handleUpdateAccount}
@@ -2558,6 +2985,7 @@ export default function App() {
                 settings={universityFeeSettings}
                 attachments={attachments}
                 ledgerTitle={ledgerTitle}
+                readOnly={isReadOnlyViewer}
                 onAddFee={handleOpenNewFee}
                 onEditFee={handleOpenEditFee}
                 onAddInstallment={handleOpenAddInstallment}
@@ -2573,6 +3001,7 @@ export default function App() {
               <WaqasLoanView
                 loans={loans}
                 currency={currency}
+                readOnly={isReadOnlyViewer}
                 onAddNew={handleOpenNewLoan}
                 onEdit={handleOpenEditLoan}
                 onDelete={handleDeleteLoan}
@@ -2589,6 +3018,8 @@ export default function App() {
                   selectedMonth={selectedMonth}
                   monthlyConfig={currentMonthConfig}
                   currency={currency}
+                  readOnly={isReadOnlyViewer}
+                  viewerMode={isReadOnlyViewer}
                   recurringRules={recurringRules}
                   universityFees={universityFees}
                   totalWalletBalance={accountLedger.totalBalance}
@@ -2601,14 +3032,31 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'backup' && profile && (
+            {activeTab === 'backup' && !isReadOnlyViewer && profile && (
               <div className="max-w-3xl mx-auto">
                 <ShareAndBackupView
                   profile={profile}
+                  authorizedViewers={authorizedViewers}
                   onToggleShare={handleToggleShare}
                   onRotateShare={handleRotateShare}
                   onOpenSharePreview={(token) => setPreviewToken(token)}
                   onOpenSettings={() => setActiveTab('settings')}
+                  onGrantViewerByEmail={async (email, label) => {
+                    if (!user) throw new Error('Please sign in first.');
+                    await grantViewerAccessByEmail(user, email, label);
+                  }}
+                  onCreateViewerLogin={async (label, email, password) => {
+                    if (!user) throw new Error('Please sign in first.');
+                    await provisionViewerEmailPasswordAccount(user, label, email, password);
+                  }}
+                  onToggleViewerActive={async (viewerEmail, active) => {
+                    if (!user) throw new Error('Please sign in first.');
+                    await toggleViewerAccess(user.uid, viewerEmail, active);
+                  }}
+                  onRevokeViewerAccess={async (viewerEmail) => {
+                    if (!user) throw new Error('Please sign in first.');
+                    await revokeViewerAccess(user.uid, viewerEmail);
+                  }}
                 />
               </div>
             )}
@@ -2626,6 +3074,8 @@ export default function App() {
                   selectedMonth={selectedMonth}
                   monthEntriesCount={monthEntries.length}
                   currency={currency}
+                  readOnly={isReadOnlyViewer}
+                  viewerEmail={user?.email || cachedUser?.email || ''}
                   onAddCategory={handleAddCategory}
                   onUpdateCategory={handleUpdateCategory}
                   onDeleteCategory={handleDeleteCategory}
@@ -2660,23 +3110,25 @@ export default function App() {
         )}
       </main>
 
-      {/* Quick + Floating Action Button (Mobile Thumb Zone) */}
-      <button
-        type="button"
-        onClick={handlePrimaryFabClick}
-        aria-label={
-          activeTab === 'loan'
-            ? 'Add Waqas Loan entry'
-            : activeTab === 'recurring'
-              ? 'Add recurring schedule'
-              : activeTab === 'unifee'
-                ? 'Add University Fee challan'
-                : 'Quick Log entry'
-        }
-        className="lg:hidden fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-40 w-14 h-14 rounded-2xl bg-teal-700 text-white shadow-lg shadow-teal-900/25 flex items-center justify-center hover:bg-teal-800 active:scale-95 transition-transform cursor-pointer"
-      >
-        <Plus className="w-7 h-7" />
-      </button>
+      {/* Quick + Floating Action Button (Mobile Thumb Zone, Owner Only) */}
+      {!isReadOnlyViewer && (
+        <button
+          type="button"
+          onClick={handlePrimaryFabClick}
+          aria-label={
+            activeTab === 'loan'
+              ? 'Add Waqas Loan entry'
+              : activeTab === 'recurring'
+                ? 'Add recurring schedule'
+                : activeTab === 'unifee'
+                  ? 'Add University Fee challan'
+                  : 'Quick Log entry'
+          }
+          className="lg:hidden fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] z-40 w-14 h-14 rounded-2xl bg-teal-700 text-white shadow-lg shadow-teal-900/25 flex items-center justify-center hover:bg-teal-800 active:scale-95 transition-transform cursor-pointer"
+        >
+          <Plus className="w-7 h-7" />
+        </button>
+      )}
 
       {/* Mobile Fixed Bottom Navigation Bar (5 destinations + safe-area) */}
       <nav
@@ -2794,28 +3246,30 @@ export default function App() {
                   { id: 'backup', label: 'Share Links', icon: Share2 },
                   { id: 'settings', label: 'Settings', icon: Settings },
                 ] as const
-              ).map((item) => {
-                const Icon = item.icon;
-                const isSelected = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(item.id);
-                      setMoreDrawerOpen(false);
-                    }}
-                    className={`min-h-[48px] flex items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300'
-                        : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 text-slate-800 dark:text-slate-200'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
+              )
+                .filter((item) => !isReadOnlyViewer || item.id !== 'backup')
+                .map((item) => {
+                  const Icon = item.icon;
+                  const isSelected = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(item.id);
+                        setMoreDrawerOpen(false);
+                      }}
+                      className={`min-h-[48px] flex items-center gap-2.5 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'border-teal-600 bg-teal-50 dark:bg-teal-950/60 text-teal-800 dark:text-teal-300'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 text-slate-800 dark:text-slate-200'
+                      }`}
+                    >
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </button>
+                  );
+                })}
             </div>
           </div>
         </div>
@@ -2851,112 +3305,118 @@ export default function App() {
         </div>
       )}
 
-      {/* Modals & Overlays */}
-      <QuickLogSheet
-        isOpen={quickLogOpen}
-        initialType={quickLogInitialType}
-        defaultMonthKey={selectedMonth}
-        accountNames={accountNames}
-        categories={categories}
-        suggestedTxCode={suggestedTxCode}
-        entries={entries}
-        monthlyConfigs={monthlyConfigs}
-        budgetAlertsEnabled={budgetAlertsEnabled}
-        onClose={() => setQuickLogOpen(false)}
-        onOpenFullForm={() => {
-          setQuickLogOpen(false);
-          handleOpenNewEntry();
-        }}
-        onSave={handleSaveQuickLog}
-      />
+      {/* Modals & Overlays (Write modals mounted for Owner only) */}
+      {!isReadOnlyViewer && (
+        <>
+          <QuickLogSheet
+            isOpen={quickLogOpen}
+            initialType={quickLogInitialType}
+            defaultMonthKey={selectedMonth}
+            accountNames={accountNames}
+            categories={categories}
+            suggestedTxCode={suggestedTxCode}
+            entries={entries}
+            monthlyConfigs={monthlyConfigs}
+            budgetAlertsEnabled={budgetAlertsEnabled}
+            onClose={() => setQuickLogOpen(false)}
+            onOpenFullForm={() => {
+              setQuickLogOpen(false);
+              handleOpenNewEntry();
+            }}
+            onSave={handleSaveQuickLog}
+          />
 
-      <EntrySheetModal
-        isOpen={entryModalOpen}
-        editingEntry={editingEntry}
-        duplicateFrom={duplicateSource}
-        suggestedTxCode={suggestedTxCode}
-        defaultMonthKey={selectedMonth}
-        defaultPaymentMethod={entryDefaultMethod}
-        accountNames={accountNames}
-        categories={categories}
-        attachments={attachments}
-        entries={entries}
-        monthlyConfigs={monthlyConfigs}
-        budgetAlertsEnabled={budgetAlertsEnabled}
-        onClose={() => {
-          setEntryModalOpen(false);
-          setDuplicateSource(null);
-          setEntryDefaultMethod(undefined);
-        }}
-        onOpenSettings={() => setActiveTab('settings')}
-        onSave={handleSaveEntry}
-        onCreateRecurring={handleCreateRecurringFromEntryModal}
-        onDelete={handleDeleteEntry}
-      />
+          <EntrySheetModal
+            isOpen={entryModalOpen}
+            editingEntry={editingEntry}
+            duplicateFrom={duplicateSource}
+            suggestedTxCode={suggestedTxCode}
+            defaultMonthKey={selectedMonth}
+            defaultPaymentMethod={entryDefaultMethod}
+            accountNames={accountNames}
+            categories={categories}
+            attachments={attachments}
+            entries={entries}
+            monthlyConfigs={monthlyConfigs}
+            budgetAlertsEnabled={budgetAlertsEnabled}
+            onClose={() => {
+              setEntryModalOpen(false);
+              setDuplicateSource(null);
+              setEntryDefaultMethod(undefined);
+            }}
+            onOpenSettings={() => setActiveTab('settings')}
+            onSave={handleSaveEntry}
+            onCreateRecurring={handleCreateRecurringFromEntryModal}
+            onDelete={handleDeleteEntry}
+          />
 
-      <RecurringRuleModal
-        isOpen={recurringModalOpen}
-        editingRule={editingRecurringRule}
-        defaultMonthKey={selectedMonth}
-        accountNames={accountNames}
-        categories={categories}
-        onClose={() => {
-          setRecurringModalOpen(false);
-          setEditingRecurringRule(null);
-        }}
-        onSave={handleSaveRecurringRule}
-        onDelete={handleDeleteRecurringRule}
-      />
+          <RecurringRuleModal
+            isOpen={recurringModalOpen}
+            editingRule={editingRecurringRule}
+            defaultMonthKey={selectedMonth}
+            accountNames={accountNames}
+            categories={categories}
+            onClose={() => {
+              setRecurringModalOpen(false);
+              setEditingRecurringRule(null);
+            }}
+            onSave={handleSaveRecurringRule}
+            onDelete={handleDeleteRecurringRule}
+          />
 
-      <WaqasLoanModal
-        isOpen={loanModalOpen}
-        editingLoan={editingLoan}
-        suggestedCode={suggestedLoanCode}
-        accountNames={accountNames}
-        categories={categories}
-        defaultPaymentMethod={activeTab === 'accounts' ? selectedAccountName || undefined : undefined}
-        onClose={() => setLoanModalOpen(false)}
-        onSave={handleSaveLoan}
-        onDelete={handleDeleteLoan}
-      />
+          <WaqasLoanModal
+            isOpen={loanModalOpen}
+            editingLoan={editingLoan}
+            suggestedCode={suggestedLoanCode}
+            accountNames={accountNames}
+            categories={categories}
+            defaultPaymentMethod={
+              activeTab === 'accounts' ? selectedAccountName || undefined : undefined
+            }
+            onClose={() => setLoanModalOpen(false)}
+            onSave={handleSaveLoan}
+            onDelete={handleDeleteLoan}
+          />
 
-      <UniversityFeeModal
-        isOpen={feeModalOpen}
-        editingFee={editingFee}
-        suggestedCode={suggestedFeeCode}
-        feeSettings={universityFeeSettings}
-        accountNames={accountNames}
-        attachments={attachments}
-        onClose={() => setFeeModalOpen(false)}
-        onSave={handleSaveUniversityFee}
-        onDelete={handleDeleteUniversityFee}
-        onOpenInstallmentModal={(fee, inst) => {
-          if (inst) {
-            handleOpenEditInstallment(fee, inst);
-          } else {
-            handleOpenAddInstallment(fee);
-          }
-        }}
-      />
+          <UniversityFeeModal
+            isOpen={feeModalOpen}
+            editingFee={editingFee}
+            suggestedCode={suggestedFeeCode}
+            feeSettings={universityFeeSettings}
+            accountNames={accountNames}
+            attachments={attachments}
+            onClose={() => setFeeModalOpen(false)}
+            onSave={handleSaveUniversityFee}
+            onDelete={handleDeleteUniversityFee}
+            onOpenInstallmentModal={(fee, inst) => {
+              if (inst) {
+                handleOpenEditInstallment(fee, inst);
+              } else {
+                handleOpenAddInstallment(fee);
+              }
+            }}
+          />
 
-      <UniversityFeeInstallmentModal
-        isOpen={installmentModalOpen}
-        parentFee={installmentParentFee}
-        editingInstallment={editingInstallment}
-        accountNames={accountNames}
-        attachments={attachments}
-        defaultLogAsExpense={universityFeeSettings?.defaultLogAsExpense !== false}
-        onClose={() => setInstallmentModalOpen(false)}
-        onSave={handleSaveFeeInstallment}
-        onDelete={handleDeleteFeeInstallment}
-      />
+          <UniversityFeeInstallmentModal
+            isOpen={installmentModalOpen}
+            parentFee={installmentParentFee}
+            editingInstallment={editingInstallment}
+            accountNames={accountNames}
+            attachments={attachments}
+            defaultLogAsExpense={universityFeeSettings?.defaultLogAsExpense !== false}
+            onClose={() => setInstallmentModalOpen(false)}
+            onSave={handleSaveFeeInstallment}
+            onDelete={handleDeleteFeeInstallment}
+          />
 
-      <DeleteConfirmModal
-        entry={deletingEntry}
-        currency={currency}
-        onCancel={() => setDeletingEntry(null)}
-        onConfirm={handleDeleteEntry}
-      />
+          <DeleteConfirmModal
+            entry={deletingEntry}
+            currency={currency}
+            onCancel={() => setDeletingEntry(null)}
+            onConfirm={handleDeleteEntry}
+          />
+        </>
+      )}
 
       <ReceiptLightboxModal
         attachment={previewAttachment?.attachment || null}

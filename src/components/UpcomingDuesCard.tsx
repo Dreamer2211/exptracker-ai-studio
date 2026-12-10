@@ -6,6 +6,7 @@ import type { UniversityFeeEntry } from '../types';
 
 interface UpcomingDuesCardProps {
   dues: UpcomingDueItem[];
+  readOnly?: boolean;
   onDismiss: () => void;
   onMarkFeePaid: (fee: UniversityFeeEntry) => Promise<void>;
   onOpenUniversityFee: () => void;
@@ -14,6 +15,7 @@ interface UpcomingDuesCardProps {
 
 export const UpcomingDuesCard: React.FC<UpcomingDuesCardProps> = ({
   dues,
+  readOnly = false,
   onDismiss,
   onMarkFeePaid,
   onOpenUniversityFee,
@@ -83,7 +85,7 @@ export const UpcomingDuesCard: React.FC<UpcomingDuesCardProps> = ({
               <span className="font-mono text-sm font-bold tabular-nums text-slate-900 dark:text-white">
                 {formatMoney(due.amount)}
               </span>
-              {due.feeEntry ? (
+              {!readOnly && due.feeEntry ? (
                 <button
                   type="button"
                   onClick={() => void onMarkFeePaid(due.feeEntry!)}

@@ -44,6 +44,26 @@ service cloud.firestore {
       return token is string && token.size() >= 16 && token.size() <= 64 && token.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidEmailDocId(emailId) {
+      return emailId is string
+        && emailId.size() >= 3
+        && emailId.size() <= 200
+        && emailId == emailId.lower()
+        && emailId.matches('^[^/\\s@]+@[^/\\s@]+\\.[^/\\s@]+$');
+    }
+
+    function isAuthorizedViewerOf(userId) {
+      return isSignedIn()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && request.auth.token.email.size() >= 3
+        && request.auth.token.email.size() <= 200
+        && exists(/databases/$(database)/documents/viewerAccess/$(request.auth.token.email.lower()))
+        && get(/databases/$(database)/documents/viewerAccess/$(request.auth.token.email.lower())).data.active == true
+        && get(/databases/$(database)/documents/viewerAccess/$(request.auth.token.email.lower())).data.ownerUid == userId
+        && get(/databases/$(database)/documents/viewerAccess/$(request.auth.token.email.lower())).data.role == 'viewer';
+    }
+
     // -------------------------------------------------------------------------
     // Validation Blueprints (Pillar 2 - Anti-Update-Gap)
     // -------------------------------------------------------------------------
@@ -474,6 +494,31 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidViewerAccess(data, viewerEmail) {
+      return data.keys().hasAll([
+          'ownerUid', 'ownerEmail', 'viewerEmail', 'label', 'role', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'ownerEmail', 'viewerEmail', 'label', 'role', 'active', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string
+        && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
+        && data.ownerUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.ownerUid == request.auth.uid
+        && data.ownerEmail is string
+        && data.ownerEmail.size() <= 200
+        && data.viewerEmail is string
+        && isValidEmailDocId(data.viewerEmail)
+        && data.viewerEmail == viewerEmail
+        && data.label is string
+        && data.label.size() <= 80
+        && data.role is string
+        && data.role == 'viewer'
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidSharedLedger(data) {
       return data.keys().hasAll([
           'ownerId', 'ledgerTitle', 'currency', 'enabled', 'createdAt', 'updatedAt'
@@ -609,9 +654,11 @@ service cloud.firestore {
     // Collection Rules
     // -------------------------------------------------------------------------
 
-    // Private User Profile (Owner-Only, PII Isolated)
+    // Private User Profile (Owner Read/Write, Active Authorized Viewer Read-Only, PII Isolated)
     match /users/{userId} {
-      allow get: if isVerified() && isValidId(userId) && request.auth.uid == userId;
+      allow get: if isVerified() && isValidId(userId) && (
+        request.auth.uid == userId || isAuthorizedViewerOf(userId)
+      );
       allow list: if false;
 
       allow create: if isVerified()
@@ -641,10 +688,14 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // User-Managed Categories & Subcategories (Owner-Only)
+      // User-Managed Categories & Subcategories (Owner Read/Write, Authorized Viewer Read-Only)
       match /categories/{categoryId} {
-        allow get: if isVerified() && isValidId(userId) && isValidId(categoryId) && request.auth.uid == userId;
-        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow get: if isVerified() && isValidId(userId) && isValidId(categoryId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        );
+        allow list: if isVerified() && isValidId(userId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        ) && existing().ownerId == userId;
 
         allow create: if isVerified()
           && isValidId(userId)
@@ -674,10 +725,14 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid;
       }
 
-      // User-Managed Financial Accounts & Opening Balances (Owner-Only)
+      // User-Managed Financial Accounts & Opening Balances (Owner Read/Write, Authorized Viewer Read-Only)
       match /accounts/{accountId} {
-        allow get: if isVerified() && isValidId(userId) && isValidId(accountId) && request.auth.uid == userId;
-        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow get: if isVerified() && isValidId(userId) && isValidId(accountId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        );
+        allow list: if isVerified() && isValidId(userId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        ) && existing().ownerId == userId;
 
         allow create: if isVerified()
           && isValidId(userId)
@@ -707,10 +762,14 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid;
       }
 
-      // Per-Month Opening Balance & Category Budgets (Owner-Only)
+      // Per-Month Opening Balance & Category Budgets (Owner Read/Write, Authorized Viewer Read-Only)
       match /monthlyConfigs/{monthKey} {
-        allow get: if isVerified() && isValidId(userId) && isValidMonthKey(monthKey) && request.auth.uid == userId;
-        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow get: if isVerified() && isValidId(userId) && isValidMonthKey(monthKey) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        );
+        allow list: if isVerified() && isValidId(userId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        ) && existing().ownerId == userId;
 
         allow create: if isVerified()
           && isValidId(userId)
@@ -741,10 +800,14 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid;
       }
 
-      // Private Ledger Entries (Income, Expense, Transfer) (Owner-Only)
+      // Private Ledger Entries (Income, Expense, Transfer) (Owner Read/Write, Authorized Viewer Read-Only)
       match /entries/{entryId} {
-        allow get: if isVerified() && isValidId(userId) && isValidId(entryId) && request.auth.uid == userId;
-        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow get: if isVerified() && isValidId(userId) && isValidId(entryId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        );
+        allow list: if isVerified() && isValidId(userId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        ) && existing().ownerId == userId;
 
         allow create: if isVerified()
           && isValidId(userId)
@@ -775,10 +838,14 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid;
       }
 
-      // Recurring Transaction Schedules (Owner-Only)
+      // Recurring Transaction Schedules (Owner Read/Write, Authorized Viewer Read-Only)
       match /recurringRules/{ruleId} {
-        allow get: if isVerified() && isValidId(userId) && isValidId(ruleId) && request.auth.uid == userId;
-        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow get: if isVerified() && isValidId(userId) && isValidId(ruleId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        );
+        allow list: if isVerified() && isValidId(userId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        ) && existing().ownerId == userId;
 
         allow create: if isVerified()
           && isValidId(userId)
@@ -810,10 +877,14 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid;
       }
 
-      // Waqas Loan Ledger Entries (Owner-Only)
+      // Waqas Loan Ledger Entries (Owner Read/Write, Authorized Viewer Read-Only)
       match /waqasLoans/{loanId} {
-        allow get: if isVerified() && isValidId(userId) && isValidId(loanId) && request.auth.uid == userId;
-        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow get: if isVerified() && isValidId(userId) && isValidId(loanId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        );
+        allow list: if isVerified() && isValidId(userId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        ) && existing().ownerId == userId;
 
         allow create: if isVerified()
           && isValidId(userId)
@@ -843,10 +914,14 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid;
       }
 
-      // University Fee & Challan Ledger Entries (Owner-Only)
+      // University Fee & Challan Ledger Entries (Owner Read/Write, Authorized Viewer Read-Only)
       match /universityFees/{feeId} {
-        allow get: if isVerified() && isValidId(userId) && isValidId(feeId) && request.auth.uid == userId;
-        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow get: if isVerified() && isValidId(userId) && isValidId(feeId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        );
+        allow list: if isVerified() && isValidId(userId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        ) && existing().ownerId == userId;
 
         allow create: if isVerified()
           && isValidId(userId)
@@ -878,10 +953,14 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid;
       }
 
-      // Customizable University Fee Settings (Owner-Only)
+      // Customizable University Fee Settings (Owner Read/Write, Authorized Viewer Read-Only)
       match /universityFeeSettings/{configId} {
-        allow get: if isVerified() && isValidId(userId) && isValidId(configId) && configId == 'default' && request.auth.uid == userId;
-        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow get: if isVerified() && isValidId(userId) && isValidId(configId) && configId == 'default' && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        );
+        allow list: if isVerified() && isValidId(userId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        ) && existing().ownerId == userId;
 
         allow create: if isVerified()
           && isValidId(userId)
@@ -915,10 +994,14 @@ service cloud.firestore {
           && existing().ownerId == request.auth.uid;
       }
 
-      // Compressed Receipt & Challan Photo Attachments (Owner-Only)
+      // Compressed Receipt & Challan Photo Attachments (Owner Read/Write, Authorized Viewer Read-Only)
       match /attachments/{attachmentId} {
-        allow get: if isVerified() && isValidId(userId) && isValidId(attachmentId) && request.auth.uid == userId;
-        allow list: if isVerified() && isValidId(userId) && request.auth.uid == userId && existing().ownerId == request.auth.uid;
+        allow get: if isVerified() && isValidId(userId) && isValidId(attachmentId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        );
+        allow list: if isVerified() && isValidId(userId) && (
+          request.auth.uid == userId || isAuthorizedViewerOf(userId)
+        ) && existing().ownerId == userId;
 
         allow create: if isVerified()
           && isValidId(userId)
@@ -949,6 +1032,47 @@ service cloud.firestore {
           && request.auth.uid == userId
           && existing().ownerId == request.auth.uid;
       }
+    }
+
+    // Authorized Read-Only Viewers Directory (Keyed by normalized lowercase viewerEmail)
+    match /viewerAccess/{viewerEmail} {
+      allow get: if isSignedIn() && isValidEmailDocId(viewerEmail) && (
+        (
+          ('email' in request.auth.token)
+          && request.auth.token.email is string
+          && request.auth.token.email.lower() == viewerEmail
+        )
+        || (resource != null && existing().ownerUid == request.auth.uid)
+      );
+
+      allow list: if isSignedIn() && existing().ownerUid == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidEmailDocId(viewerEmail)
+        && isValidViewerAccess(incoming(), viewerEmail)
+        && (
+          !('email' in request.auth.token)
+          || !(request.auth.token.email is string)
+          || request.auth.token.email.lower() != viewerEmail
+        )
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidEmailDocId(viewerEmail)
+        && isValidViewerAccess(incoming(), viewerEmail)
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().viewerEmail == existing().viewerEmail
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerEmail', 'label', 'active', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified()
+        && isValidEmailDocId(viewerEmail)
+        && existing().ownerUid == request.auth.uid;
     }
 
     // Read-Only Capability-Token Shared Ledgers (Zero PII, Scope-Isolated)
