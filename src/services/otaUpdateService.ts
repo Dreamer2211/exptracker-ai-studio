@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { CapacitorUpdater, type BundleInfo } from '@capgo/capacitor-updater';
 
 export interface OtaRemoteManifest {
@@ -17,9 +17,17 @@ export interface OtaReadyUpdate {
 const DEFAULT_BUILTIN_VERSION =
   (import.meta.env.VITE_APP_OTA_VERSION as string | undefined)?.trim() || '1.0.0-local';
 
+const FALLBACK_MANIFEST_URL =
+  'https://github.com/Dreamer2211/exptracker-ai-studio/releases/latest/download/version.json';
+
+const DEPRECATED_DEFAULT_MANIFEST_URLS = new Set([
+  'https://github.com/dreamer2211/ledger/releases/latest/download/version.json',
+  'https://github.com/waqarhaider177/exptracker/releases/latest/download/version.json',
+]);
+
 const DEFAULT_MANIFEST_URL =
   (import.meta.env.VITE_OTA_VERSION_URL as string | undefined)?.trim() ||
-  'https://github.com/waqarhaider177/ExpTracker/releases/latest/download/version.json';
+  FALLBACK_MANIFEST_URL;
 
 const OTA_LAST_CHECK_KEY = 'exptracker_ota_last_check_v1';
 const OTA_PENDING_BUNDLE_KEY = 'exptracker_ota_pending_bundle_v1';
@@ -32,7 +40,13 @@ export function getBuiltInAppVersion(): string {
 export function getOtaManifestUrl(): string {
   if (typeof localStorage !== 'undefined') {
     const custom = localStorage.getItem(OTA_MANIFEST_URL_OVERRIDE_KEY)?.trim();
-    if (custom) return custom;
+    if (custom) {
+      if (DEPRECATED_DEFAULT_MANIFEST_URLS.has(custom.toLowerCase())) {
+        localStorage.removeItem(OTA_MANIFEST_URL_OVERRIDE_KEY);
+        return DEFAULT_MANIFEST_URL;
+      }
+      return custom;
+    }
   }
   return DEFAULT_MANIFEST_URL;
 }
@@ -40,7 +54,12 @@ export function getOtaManifestUrl(): string {
 export function setOtaManifestUrlOverride(url: string): void {
   if (typeof localStorage === 'undefined') return;
   const clean = url.trim();
-  if (!clean) {
+  const normalized = clean.toLowerCase();
+  if (
+    !clean ||
+    normalized === DEFAULT_MANIFEST_URL.toLowerCase() ||
+    DEPRECATED_DEFAULT_MANIFEST_URLS.has(normalized)
+  ) {
     localStorage.removeItem(OTA_MANIFEST_URL_OVERRIDE_KEY);
   } else {
     localStorage.setItem(OTA_MANIFEST_URL_OVERRIDE_KEY, clean);
@@ -133,6 +152,94 @@ export function getLastOtaCheckTimestamp(): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+function recordLastOtaCheckTimestamp(): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(OTA_LAST_CHECK_KEY, String(Date.now()));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function formatOtaError(err: unknown): string {
+  if (err instanceof Error) {
+    if (err.name === 'AbortError') return 'Request timed out';
+    return err.message || err.name;
+  }
+  if (typeof err === 'string' && err.trim()) {
+    return err.trim();
+  }
+  if (err && typeof err === 'object' && 'message' in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === 'string' && msg.trim()) return msg.trim();
+  }
+  return 'Unknown network error';
+}
+
+function parseManifestPayload(data: unknown): Partial<OtaRemoteManifest> {
+  if (typeof data === 'string') {
+    return JSON.parse(data) as Partial<OtaRemoteManifest>;
+  }
+  if (data && typeof data === 'object') {
+    return data as Partial<OtaRemoteManifest>;
+  }
+  throw new Error('Invalid OTA manifest JSON payload');
+}
+
+async function fetchOtaManifest(manifestUrl: string): Promise<
+  | { ok: true; manifest: Partial<OtaRemoteManifest> }
+  | { ok: false; message: string }
+> {
+  if (Capacitor.isNativePlatform()) {
+    const res = await CapacitorHttp.get({
+      url: manifestUrl,
+      connectTimeout: 10000,
+      readTimeout: 10000,
+      headers: {
+        Accept: 'application/json',
+        'Cache-Control': 'no-cache',
+      },
+    });
+
+    if (res.status < 200 || res.status >= 300) {
+      return {
+        ok: false,
+        message: `OTA check failed: HTTP ${res.status} from ${manifestUrl}`,
+      };
+    }
+
+    return {
+      ok: true,
+      manifest: parseManifestPayload(res.data),
+    };
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  try {
+    const cacheBuster = `${manifestUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
+    const res = await fetch(`${manifestUrl}${cacheBuster}`, {
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        message: `OTA check failed: HTTP ${res.status}${res.statusText ? ` ${res.statusText}` : ''}`,
+      };
+    }
+
+    const payload: unknown = await res.json();
+    return {
+      ok: true,
+      manifest: parseManifestPayload(payload),
+    };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 export async function checkAndDownloadOtaUpdate(options: { force?: boolean } = {}): Promise<{
   status: 'up_to_date' | 'update_ready' | 'web_skipped' | 'offline_or_unavailable';
   currentVersion: string;
@@ -140,7 +247,9 @@ export async function checkAndDownloadOtaUpdate(options: { force?: boolean } = {
   message: string;
 }> {
   const currentVersion = await getCurrentRunningOtaVersion();
-  if (!Capacitor.isNativePlatform()) {
+  const isNative = Capacitor.isNativePlatform();
+
+  if (!isNative && !options.force) {
     return {
       status: 'web_skipped',
       currentVersion,
@@ -169,6 +278,7 @@ export async function checkAndDownloadOtaUpdate(options: { force?: boolean } = {
 
   const manifestUrl = getOtaManifestUrl();
   if (!manifestUrl) {
+    recordLastOtaCheckTimestamp();
     return {
       status: 'offline_or_unavailable',
       currentVersion,
@@ -176,34 +286,25 @@ export async function checkAndDownloadOtaUpdate(options: { force?: boolean } = {
     };
   }
 
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 7000);
-    const cacheBuster = `${manifestUrl.includes('?') ? '&' : '?'}t=${Date.now()}`;
-    const res = await fetch(`${manifestUrl}${cacheBuster}`, {
-      signal: controller.signal,
-      cache: 'no-store',
-    });
-    clearTimeout(timeoutId);
+  recordLastOtaCheckTimestamp();
 
-    if (!res.ok) {
+  try {
+    const fetchResult = await fetchOtaManifest(manifestUrl);
+    if (!fetchResult.ok) {
       return {
         status: 'offline_or_unavailable',
         currentVersion,
-        message: `No OTA release manifest found (${res.status}).`,
+        message: fetchResult.message,
       };
     }
 
-    const manifest = (await res.json()) as Partial<OtaRemoteManifest>;
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(OTA_LAST_CHECK_KEY, String(Date.now()));
-    }
+    const manifest = fetchResult.manifest;
 
     if (!manifest.version || !manifest.url) {
       return {
-        status: 'up_to_date',
+        status: 'offline_or_unavailable',
         currentVersion,
-        message: `Up to date (${currentVersion}).`,
+        message: 'OTA manifest is missing required version or url fields.',
       };
     }
 
@@ -213,6 +314,14 @@ export async function checkAndDownloadOtaUpdate(options: { force?: boolean } = {
         status: 'up_to_date',
         currentVersion,
         message: `You are on the latest version (${currentVersion}).`,
+      };
+    }
+
+    if (!isNative) {
+      return {
+        status: 'up_to_date',
+        currentVersion,
+        message: `Release v${manifest.version} is available (web builds update automatically on reload).`,
       };
     }
 
@@ -244,11 +353,11 @@ export async function checkAndDownloadOtaUpdate(options: { force?: boolean } = {
       readyUpdate,
       message: `Version ${manifest.version} downloaded and ready to apply.`,
     };
-  } catch {
+  } catch (err) {
     return {
       status: 'offline_or_unavailable',
       currentVersion,
-      message: 'Could not reach update server. Existing app remains active offline.',
+      message: `OTA check failed: ${formatOtaError(err)}`,
     };
   }
 }

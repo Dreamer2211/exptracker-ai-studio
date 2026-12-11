@@ -363,6 +363,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const handleSaveOtaUrl = () => {
     setOtaManifestUrlOverride(otaManifestUrl);
+    setOtaManifestUrl(getOtaManifestUrl());
     setOtaStatusMsg('OTA Manifest URL saved.');
     setTimeout(() => setOtaStatusMsg(null), 2500);
   };
@@ -692,7 +693,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       hour: 'numeric',
       minute: '2-digit',
     });
-  }, [otaStatusMsg, pendingOtaUpdate]);
+  }, [otaStatusMsg, pendingOtaUpdate, otaChecking]);
 
   const handleManualSyncClick = async () => {
     setManualSyncMsg(null);
@@ -1193,7 +1194,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   type="url"
                   value={otaManifestUrl}
                   onChange={(e) => setOtaManifestUrl(e.target.value)}
-                  placeholder="https://github.com/owner/repo/releases/latest/download/version.json"
+                  placeholder="https://github.com/Dreamer2211/exptracker-ai-studio/releases/latest/download/version.json"
                   aria-label="OTA version manifest URL"
                   className="flex-1 min-w-0 min-h-[38px] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3 font-mono text-xs text-slate-800 dark:text-slate-200 focus:border-teal-600 focus:outline-none"
                 />
