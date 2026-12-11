@@ -87,7 +87,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "4b4e1636ecc1bddd432de62586562d2e"
   }, {
     "url": "index.html",
-    "revision": "f60e31b491b4cc549de905f5625edcc1"
+    "revision": "b379e3047a69bea24361dc5f65a410cb"
   }, {
     "url": "icon.svg",
     "revision": "5cefd918b4a75be7e0c0981b890768bd"
@@ -110,31 +110,52 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "android-chrome-192x192.png",
     "revision": "4b4e1636ecc1bddd432de62586562d2e"
   }, {
+    "url": "logos/wallet.png",
+    "revision": "38f83b9ba60052986ef7340d09059c71"
+  }, {
+    "url": "logos/upaisa.png",
+    "revision": "96e10c76b9a6932254407fae5c12874f"
+  }, {
+    "url": "logos/sadapay.png",
+    "revision": "1ebd034e0a924c5b8dbd8a6710dac1f1"
+  }, {
+    "url": "logos/raqami.png",
+    "revision": "e28b92bfcbf4f6f21a4e57f80c32d8f6"
+  }, {
+    "url": "logos/nayapay.png",
+    "revision": "d5cbea2ee729cfbdcde2ef3774f5fa70"
+  }, {
+    "url": "logos/jazzcash.png",
+    "revision": "e41dff903a1ad677d74118163d3072fb"
+  }, {
+    "url": "logos/easypaisa.png",
+    "revision": "6d4a04bf987bd052479c59cf8df4021e"
+  }, {
     "url": "assets/workbox-window.prod.es5-Bd17z0YL.js",
     "revision": null
   }, {
-    "url": "assets/web-Dvm3-GUH.js",
+    "url": "assets/web-bNxU0hhM.js",
     "revision": null
   }, {
-    "url": "assets/web-DvBrnoGq.js",
+    "url": "assets/web-ItBI2yws.js",
     "revision": null
   }, {
-    "url": "assets/web-DnPDZe4F.js",
+    "url": "assets/web-DAIZw8_9.js",
     "revision": null
   }, {
-    "url": "assets/web-Cein2RjR.js",
+    "url": "assets/web-CGdTa-mU.js",
     "revision": null
   }, {
-    "url": "assets/web-CR9hsuel.js",
+    "url": "assets/web-Ba-_ild9.js",
     "revision": null
   }, {
-    "url": "assets/web-7YeVhVsQ.js",
+    "url": "assets/web-BMCY7YK3.js",
     "revision": null
   }, {
-    "url": "assets/index-Ibc77by2.css",
+    "url": "assets/index-D8fVtwJl.css",
     "revision": null
   }, {
-    "url": "assets/index-CUHpJjkd.js",
+    "url": "assets/index-B4M3GAt4.js",
     "revision": null
   }, {
     "url": "android-chrome-192x192.png",

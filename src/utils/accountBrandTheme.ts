@@ -15,6 +15,8 @@ export interface AccountBrandTheme {
   id: AccountBrandId;
   /** Short human-readable platform badge label shown next to account type, or null for generic fallback */
   platformLabel: string | null;
+  /** Bundled offline logo path under public/logos/, or null for generic icon fallback */
+  logoUrl: string | null;
   primaryColor: string;
   secondaryColor: string;
   /** Top 4px accent bar background (supports CSS solid color or linear-gradient) */
@@ -43,114 +45,121 @@ const BRAND_THEMES: Record<AccountBrandId, AccountBrandTheme> = {
   easypaisa: {
     id: 'easypaisa',
     platformLabel: 'EasyPaisa',
-    primaryColor: '#00A859',
-    secondaryColor: '#00A859',
-    topBarBackground: '#00A859',
-    headerTintLight: '#E8F8F0',
-    headerTintDark: 'rgba(0, 168, 89, 0.14)',
-    borderLight: 'rgba(0, 168, 89, 0.28)',
-    borderDark: 'rgba(0, 168, 89, 0.34)',
-    pillBgLight: '#D8F3E5',
-    pillTextLight: '#006B38',
-    pillBorderLight: 'rgba(0, 168, 89, 0.30)',
-    pillBgDark: 'rgba(0, 168, 89, 0.20)',
+    logoUrl: '/logos/easypaisa.png',
+    primaryColor: '#1DB954',
+    secondaryColor: '#1E293B',
+    topBarBackground: '#1DB954',
+    headerTintLight: '#EBF9F0',
+    headerTintDark: 'rgba(29, 185, 84, 0.14)',
+    borderLight: 'rgba(29, 185, 84, 0.28)',
+    borderDark: 'rgba(29, 185, 84, 0.34)',
+    pillBgLight: '#DCF5E6',
+    pillTextLight: '#0F6B30',
+    pillBorderLight: 'rgba(29, 185, 84, 0.30)',
+    pillBgDark: 'rgba(29, 185, 84, 0.20)',
     pillTextDark: '#6EE7B7',
     pillBorderDark: 'rgba(52, 211, 153, 0.35)',
-    accentTextClass: 'text-[#008547] dark:text-emerald-400',
+    accentTextClass: 'text-[#128A3C] dark:text-emerald-400',
   },
   jazzcash: {
     id: 'jazzcash',
     platformLabel: 'JazzCash',
-    primaryColor: '#D31118',
+    logoUrl: '/logos/jazzcash.png',
+    primaryColor: '#E11D2A',
     secondaryColor: '#FFC72C',
-    topBarBackground: 'linear-gradient(90deg, #D31118 0%, #D31118 72%, #FFC72C 100%)',
-    headerTintLight: '#FFF8EB',
-    headerTintDark: 'rgba(211, 17, 24, 0.14)',
-    borderLight: 'rgba(211, 17, 24, 0.24)',
-    borderDark: 'rgba(211, 17, 24, 0.35)',
+    topBarBackground: 'linear-gradient(90deg, #E11D2A 0%, #FFC72C 100%)',
+    headerTintLight: '#FFF7E6',
+    headerTintDark: 'rgba(225, 29, 42, 0.14)',
+    borderLight: 'rgba(225, 29, 42, 0.24)',
+    borderDark: 'rgba(225, 29, 42, 0.35)',
     pillBgLight: '#FEE2E2',
-    pillTextLight: '#A60D12',
-    pillBorderLight: 'rgba(211, 17, 24, 0.28)',
-    pillBgDark: 'rgba(211, 17, 24, 0.22)',
+    pillTextLight: '#B0121D',
+    pillBorderLight: 'rgba(225, 29, 42, 0.28)',
+    pillBgDark: 'rgba(225, 29, 42, 0.22)',
     pillTextDark: '#FCA5A5',
     pillBorderDark: 'rgba(248, 113, 113, 0.35)',
-    accentTextClass: 'text-[#B80E14] dark:text-rose-400',
-  },
-  upaisa: {
-    id: 'upaisa',
-    platformLabel: 'UPaisa',
-    primaryColor: '#F37021',
-    secondaryColor: '#1E293B',
-    topBarBackground: '#F37021',
-    headerTintLight: '#FFF4EC',
-    headerTintDark: 'rgba(243, 112, 33, 0.14)',
-    borderLight: 'rgba(243, 112, 33, 0.28)',
-    borderDark: 'rgba(243, 112, 33, 0.34)',
-    pillBgLight: '#FFEDD5',
-    pillTextLight: '#B44406',
-    pillBorderLight: 'rgba(243, 112, 33, 0.30)',
-    pillBgDark: 'rgba(243, 112, 33, 0.20)',
-    pillTextDark: '#FDBA74',
-    pillBorderDark: 'rgba(251, 146, 60, 0.35)',
-    accentTextClass: 'text-[#C8530E] dark:text-orange-400',
-  },
-  sadapay: {
-    id: 'sadapay',
-    platformLabel: 'SadaPay',
-    primaryColor: '#FF6B57',
-    secondaryColor: '#00BFA5',
-    topBarBackground: 'linear-gradient(90deg, #FF6B57 0%, #00BFA5 100%)',
-    headerTintLight: '#FFF3F1',
-    headerTintDark: 'rgba(255, 107, 87, 0.13)',
-    borderLight: 'rgba(255, 107, 87, 0.28)',
-    borderDark: 'rgba(0, 191, 165, 0.34)',
-    pillBgLight: '#FFE4E0',
-    pillTextLight: '#B83222',
-    pillBorderLight: 'rgba(255, 107, 87, 0.32)',
-    pillBgDark: 'rgba(0, 191, 165, 0.18)',
-    pillTextDark: '#5EEAD4',
-    pillBorderDark: 'rgba(45, 212, 191, 0.35)',
-    accentTextClass: 'text-[#008C79] dark:text-teal-300',
-  },
-  nayapay: {
-    id: 'nayapay',
-    platformLabel: 'NayaPay',
-    primaryColor: '#FF5722',
-    secondaryColor: '#FF5722',
-    topBarBackground: '#FF5722',
-    headerTintLight: '#FFF2EE',
-    headerTintDark: 'rgba(255, 87, 34, 0.14)',
-    borderLight: 'rgba(255, 87, 34, 0.28)',
-    borderDark: 'rgba(255, 87, 34, 0.35)',
-    pillBgLight: '#FFE5DC',
-    pillTextLight: '#B8340B',
-    pillBorderLight: 'rgba(255, 87, 34, 0.30)',
-    pillBgDark: 'rgba(255, 87, 34, 0.22)',
-    pillTextDark: '#FDBA74',
-    pillBorderDark: 'rgba(251, 146, 60, 0.35)',
-    accentTextClass: 'text-[#D84315] dark:text-orange-400',
+    accentTextClass: 'text-[#C41420] dark:text-rose-400',
   },
   raqami: {
     id: 'raqami',
     platformLabel: 'Raqami Islamic',
-    primaryColor: '#0B6E4F',
-    secondaryColor: '#D4AF37',
-    topBarBackground: 'linear-gradient(90deg, #0B6E4F 0%, #0B6E4F 76%, #D4AF37 100%)',
-    headerTintLight: '#EEF7F4',
-    headerTintDark: 'rgba(11, 110, 79, 0.18)',
-    borderLight: 'rgba(11, 110, 79, 0.28)',
-    borderDark: 'rgba(212, 175, 55, 0.34)',
-    pillBgLight: '#DCF0E8',
-    pillTextLight: '#074F39',
-    pillBorderLight: 'rgba(11, 110, 79, 0.30)',
-    pillBgDark: 'rgba(11, 110, 79, 0.26)',
-    pillTextDark: '#6EE7B7',
-    pillBorderDark: 'rgba(212, 175, 55, 0.38)',
-    accentTextClass: 'text-[#0B6E4F] dark:text-emerald-400',
+    logoUrl: '/logos/raqami.png',
+    primaryColor: '#4A2574',
+    secondaryColor: '#7C3AED',
+    topBarBackground: '#4A2574',
+    headerTintLight: '#F3EFFA',
+    headerTintDark: 'rgba(74, 37, 116, 0.24)',
+    borderLight: 'rgba(74, 37, 116, 0.26)',
+    borderDark: 'rgba(139, 92, 246, 0.36)',
+    pillBgLight: '#EAE2F8',
+    pillTextLight: '#4A2574',
+    pillBorderLight: 'rgba(74, 37, 116, 0.28)',
+    pillBgDark: 'rgba(74, 37, 116, 0.36)',
+    pillTextDark: '#DDD6FE',
+    pillBorderDark: 'rgba(167, 139, 250, 0.40)',
+    accentTextClass: 'text-[#4A2574] dark:text-purple-300',
+  },
+  sadapay: {
+    id: 'sadapay',
+    platformLabel: 'SadaPay',
+    logoUrl: '/logos/sadapay.png',
+    primaryColor: '#2DD4BF',
+    secondaryColor: '#FF6B57',
+    topBarBackground: 'linear-gradient(90deg, #2DD4BF 0%, #FF6B57 100%)',
+    headerTintLight: '#EFFCF9',
+    headerTintDark: 'rgba(45, 212, 191, 0.13)',
+    borderLight: 'rgba(45, 212, 191, 0.34)',
+    borderDark: 'rgba(45, 212, 191, 0.34)',
+    pillBgLight: '#D9F8F1',
+    pillTextLight: '#0F766E',
+    pillBorderLight: 'rgba(20, 184, 166, 0.32)',
+    pillBgDark: 'rgba(45, 212, 191, 0.18)',
+    pillTextDark: '#5EEAD4',
+    pillBorderDark: 'rgba(45, 212, 191, 0.35)',
+    accentTextClass: 'text-[#0F766E] dark:text-teal-300',
+  },
+  nayapay: {
+    id: 'nayapay',
+    platformLabel: 'NayaPay',
+    logoUrl: '/logos/nayapay.png',
+    primaryColor: '#FF4D15',
+    secondaryColor: '#FF4D15',
+    topBarBackground: '#FF4D15',
+    headerTintLight: '#FFF1EC',
+    headerTintDark: 'rgba(255, 77, 21, 0.14)',
+    borderLight: 'rgba(255, 77, 21, 0.28)',
+    borderDark: 'rgba(255, 77, 21, 0.35)',
+    pillBgLight: '#FFE3D9',
+    pillTextLight: '#B83006',
+    pillBorderLight: 'rgba(255, 77, 21, 0.30)',
+    pillBgDark: 'rgba(255, 77, 21, 0.22)',
+    pillTextDark: '#FDBA74',
+    pillBorderDark: 'rgba(251, 146, 60, 0.35)',
+    accentTextClass: 'text-[#D63909] dark:text-orange-400',
+  },
+  upaisa: {
+    id: 'upaisa',
+    platformLabel: 'UPaisa',
+    logoUrl: '/logos/upaisa.png',
+    primaryColor: '#F58220',
+    secondaryColor: '#334155',
+    topBarBackground: '#F58220',
+    headerTintLight: '#FFF5EC',
+    headerTintDark: 'rgba(245, 130, 32, 0.14)',
+    borderLight: 'rgba(245, 130, 32, 0.28)',
+    borderDark: 'rgba(245, 130, 32, 0.34)',
+    pillBgLight: '#FFEDD5',
+    pillTextLight: '#B44D06',
+    pillBorderLight: 'rgba(245, 130, 32, 0.30)',
+    pillBgDark: 'rgba(245, 130, 32, 0.20)',
+    pillTextDark: '#FDBA74',
+    pillBorderDark: 'rgba(251, 146, 60, 0.35)',
+    accentTextClass: 'text-[#C85A08] dark:text-orange-400',
   },
   hbl: {
     id: 'hbl',
     platformLabel: 'HBL',
+    logoUrl: null,
     primaryColor: '#008264',
     secondaryColor: '#008264',
     topBarBackground: '#008264',
@@ -169,8 +178,9 @@ const BRAND_THEMES: Record<AccountBrandId, AccountBrandTheme> = {
   cash: {
     id: 'cash',
     platformLabel: 'Cash',
+    logoUrl: '/logos/wallet.png',
     primaryColor: '#15803D',
-    secondaryColor: '#15803D',
+    secondaryColor: '#1E293B',
     topBarBackground: '#15803D',
     headerTintLight: '#F0FDF4',
     headerTintDark: 'rgba(21, 128, 61, 0.16)',
@@ -187,6 +197,7 @@ const BRAND_THEMES: Record<AccountBrandId, AccountBrandTheme> = {
   default: {
     id: 'default',
     platformLabel: null,
+    logoUrl: null,
     primaryColor: '#0F766E',
     secondaryColor: '#475569',
     topBarBackground: '#0F766E',
@@ -214,17 +225,17 @@ export function getAccountBrandTheme(
   // Check exact / prefix names first for combined names like "JazzCash / EasyPaisa"
   if (compact.startsWith('easypaisa')) return BRAND_THEMES.easypaisa;
   if (compact.startsWith('jazzcash')) return BRAND_THEMES.jazzcash;
-  if (compact.startsWith('upaisa')) return BRAND_THEMES.upaisa;
+  if (compact.startsWith('raqami')) return BRAND_THEMES.raqami;
   if (compact.startsWith('sadapay')) return BRAND_THEMES.sadapay;
   if (compact.startsWith('nayapay')) return BRAND_THEMES.nayapay;
-  if (compact.startsWith('raqami')) return BRAND_THEMES.raqami;
+  if (compact.startsWith('upaisa')) return BRAND_THEMES.upaisa;
 
   if (compact.includes('easypaisa')) return BRAND_THEMES.easypaisa;
   if (compact.includes('jazzcash')) return BRAND_THEMES.jazzcash;
-  if (compact.includes('upaisa')) return BRAND_THEMES.upaisa;
+  if (compact.includes('raqami')) return BRAND_THEMES.raqami;
   if (compact.includes('sadapay')) return BRAND_THEMES.sadapay;
   if (compact.includes('nayapay')) return BRAND_THEMES.nayapay;
-  if (compact.includes('raqami')) return BRAND_THEMES.raqami;
+  if (compact.includes('upaisa')) return BRAND_THEMES.upaisa;
   if (
     normalized === 'hbl' ||
     /\bhbl\b/.test(normalized) ||
@@ -232,11 +243,15 @@ export function getAccountBrandTheme(
   ) {
     return BRAND_THEMES.hbl;
   }
-  if (normalized === 'cash' || /\bcash\b/.test(normalized)) {
+  if (
+    normalized === 'cash' ||
+    normalized === 'wallet' ||
+    /\bcash\b/.test(normalized) ||
+    /\bwallet\b/.test(normalized)
+  ) {
     return BRAND_THEMES.cash;
   }
 
-  // Fallback uses default theme, adjusting cash accountType if unnamed cash-like type
   if (accountType === 'cash' && normalized === '') {
     return BRAND_THEMES.cash;
   }

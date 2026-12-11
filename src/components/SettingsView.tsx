@@ -190,7 +190,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const {
     theme,
-    setTheme,
+    toggleTheme,
     maskBalances,
     setMaskBalances,
     quickLogTemplates,
@@ -760,51 +760,72 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="space-y-4 min-w-0">
-      {/* 1. Appearance, Privacy & Alerts */}
+      {/* Quick-Access Dark Theme Toggle */}
+      <section
+        aria-label="Quick Theme Switch"
+        className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm px-4 sm:px-6 py-4 flex items-center justify-between gap-3"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 transition-colors ${
+              theme === 'dark'
+                ? 'bg-amber-500/15 text-amber-300'
+                : 'bg-slate-100 text-slate-700'
+            }`}
+          >
+            {theme === 'dark' ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
+          </div>
+          <div className="min-w-0">
+            <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+              Dark Theme
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              {theme === 'dark' ? 'Dark mode active · Tap to switch to light' : 'Light mode active · Tap to switch to dark'}
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={theme === 'dark'}
+          aria-label="Toggle dark theme"
+          onClick={toggleTheme}
+          className="inline-flex items-center gap-2.5 shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 rounded-full p-1"
+        >
+          <span className="text-xs font-bold text-slate-600 dark:text-slate-300 whitespace-nowrap">
+            {theme === 'dark' ? 'Dark' : 'Light'}
+          </span>
+          <span
+            className={`relative inline-flex h-7 w-12 items-center rounded-full transition-colors ${
+              theme === 'dark' ? 'bg-teal-600' : 'bg-slate-300 dark:bg-slate-700'
+            }`}
+          >
+            <span
+              className={`inline-flex h-5 w-5 transform items-center justify-center rounded-full bg-white shadow-sm transition-transform ${
+                theme === 'dark' ? 'translate-x-6' : 'translate-x-1'
+              }`}
+            >
+              {theme === 'dark' ? (
+                <Moon className="w-3 h-3 text-teal-700" />
+              ) : (
+                <Sun className="w-3 h-3 text-amber-500" />
+              )}
+            </span>
+          </span>
+        </button>
+      </section>
+
+      {/* 1. Privacy, App Lock & Alerts */}
       <section className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
         <AccordionHeader
           id="appearance"
           icon={Palette}
-          title="Appearance, Privacy & Security"
-          subtitle={`${theme === 'dark' ? 'Dark Mode' : 'Light Mode'} · ${maskBalances ? 'Balances Hidden' : 'Balances Visible'}${biometricEnabled ? ' · App Lock On' : ''}`}
+          title="Privacy, Security & Alerts"
+          subtitle={`${maskBalances ? 'Balances Hidden' : 'Balances Visible'}${biometricEnabled ? ' · App Lock On' : ''} · ${dueAlertsEnabled || budgetAlertsEnabled ? 'Alerts Active' : 'Alerts Off'}`}
         />
         {openSections.appearance && (
           <div className="px-4 sm:px-6 pb-5 pt-2 border-t border-slate-100 dark:border-slate-800 space-y-4">
-            {/* Theme Selector */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5">
-              <div>
-                <p className="text-sm font-bold text-slate-900 dark:text-white">Theme Mode</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Adapts surface contrast and Android status bar icons automatically
-                </p>
-              </div>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setTheme('light')}
-                  className={`min-h-[36px] px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
-                    theme === 'light'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  <Sun className="w-3.5 h-3.5" />
-                  <span>Light</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setTheme('dark')}
-                  className={`min-h-[36px] px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
-                    theme === 'dark'
-                      ? 'bg-slate-900 text-white shadow-sm'
-                      : 'text-slate-600 dark:text-slate-300'
-                  }`}
-                >
-                  <Moon className="w-3.5 h-3.5" />
-                  <span>Dark</span>
-                </button>
-              </div>
-            </div>
 
             {/* Privacy Balance Masking */}
             <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5">

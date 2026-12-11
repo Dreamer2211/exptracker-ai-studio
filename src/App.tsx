@@ -19,6 +19,7 @@ import {
   Landmark,
   Lock,
   LogOut,
+  Moon,
   MoreHorizontal,
   PieChart,
   Plus,
@@ -28,6 +29,7 @@ import {
   Settings,
   Share2,
   Sparkles,
+  Sun,
   X,
 } from 'lucide-react';
 import { AccountsView } from './components/AccountsView';
@@ -227,6 +229,8 @@ function getInitialQuickLogType(): TransactionType | null {
 
 export default function App() {
   const {
+    theme,
+    toggleTheme,
     maskBalances,
     toggleMaskBalances,
     tourCompleted,
@@ -2537,8 +2541,24 @@ export default function App() {
               ))}
           </nav>
 
-          {/* Zone 3: Balance Mask Toggle, Sync Status Pill & Actions */}
+          {/* Zone 3: Theme Toggle, Balance Mask Toggle, Sync Status Pill & Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={theme === 'dark'}
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className={`min-h-[34px] min-w-[34px] flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                theme === 'dark'
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+              }`}
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
             <button
               type="button"
               onClick={toggleMaskBalances}

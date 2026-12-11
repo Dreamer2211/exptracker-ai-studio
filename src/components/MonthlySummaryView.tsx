@@ -1642,7 +1642,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
                       <AccountBrandLogo
                         accountName={acc.name}
                         accountType={acc.accountType}
-                        size={18}
+                        size={20}
                       />
                       <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
                         {acc.name}

@@ -6,9 +6,12 @@ import {
   HandCoins,
   LayoutDashboard,
   Lock,
+  Moon,
   PieChart,
   Receipt,
+  Sun,
 } from 'lucide-react';
+import { useAppPreferences } from '../contexts/AppPreferencesContext';
 import {
   computeWaqasLoanLedger,
   getSharedLedgerMeta,
@@ -44,6 +47,7 @@ export const ReadOnlyShareView: React.FC<ReadOnlyShareViewProps> = ({
   shareToken,
   onExitPreview,
 }) => {
+  const { theme, toggleTheme } = useAppPreferences();
   const [loading, setLoading] = useState(true);
   const [revoked, setRevoked] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -315,7 +319,23 @@ export const ReadOnlyShareView: React.FC<ReadOnlyShareViewProps> = ({
             </nav>
           )}
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={theme === 'dark'}
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                theme === 'dark'
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+              }`}
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
             <button
               type="button"
               disabled={exporting}

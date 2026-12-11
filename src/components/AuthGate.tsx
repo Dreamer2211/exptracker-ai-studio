@@ -16,9 +16,12 @@ import {
   FileSpreadsheet,
   Lock,
   Mail,
+  Moon,
   RefreshCw,
   Share2,
+  Sun,
 } from 'lucide-react';
+import { useAppPreferences } from '../contexts/AppPreferencesContext';
 import { auth, GOOGLE_WEB_CLIENT_ID, hasConfiguredGoogleWebClientId } from '../firebase';
 import { saveCachedUserSnapshot } from '../services/offlineDb';
 import { ExpTrackerLogo } from './ExpTrackerLogo';
@@ -88,6 +91,7 @@ function formatAuthErrorMessage(err: unknown): string {
 }
 
 export const AuthGate: React.FC = () => {
+  const { theme, toggleTheme } = useAppPreferences();
   const [googleLoading, setGoogleLoading] = useState(false);
   const [emailLoading, setEmailLoading] = useState(false);
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
@@ -213,7 +217,24 @@ export const AuthGate: React.FC = () => {
             ExpTracker
           </span>
         </div>
-        <PWAInstallButton compact />
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={theme === 'dark'}
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+            className={`min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+              theme === 'dark'
+                ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+            }`}
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+          <PWAInstallButton compact />
+        </div>
       </header>
 
       <main className="flex-1 w-full min-w-0 max-w-6xl mx-auto px-3 sm:px-6 py-6 sm:py-8 lg:py-16 flex items-center">

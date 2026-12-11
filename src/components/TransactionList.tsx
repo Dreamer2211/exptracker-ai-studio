@@ -483,13 +483,13 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                       <td className="py-3 px-3 text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap">
                         {isTransfer ? (
                           <span className="inline-flex items-center gap-1.5">
-                            <AccountBrandLogo accountName={entry.paymentMethod} size={18} />
+                            <AccountBrandLogo accountName={entry.paymentMethod} size={20} />
                             <span>{entry.paymentMethod}</span>
                             <span className="text-slate-400" aria-hidden="true">
                               →
                             </span>
                             {entry.transferToAccount && (
-                              <AccountBrandLogo accountName={entry.transferToAccount} size={18} />
+                              <AccountBrandLogo accountName={entry.transferToAccount} size={20} />
                             )}
                             <span>{entry.transferToAccount || '—'}</span>
                           </span>
@@ -502,7 +502,7 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5">
-                            <AccountBrandLogo accountName={entry.paymentMethod} size={18} />
+                            <AccountBrandLogo accountName={entry.paymentMethod} size={20} />
                             <span>{entry.paymentMethod}</span>
                           </span>
                         )}
@@ -654,13 +654,13 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                         <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5 min-w-0">
                           <span>Transfer ·</span>
                           <span className="inline-flex items-center gap-1 min-w-0">
-                            <AccountBrandLogo accountName={entry.paymentMethod} size={18} />
+                            <AccountBrandLogo accountName={entry.paymentMethod} size={20} />
                             <span className="truncate">{entry.paymentMethod}</span>
                           </span>
                           <span aria-hidden="true">→</span>
                           <span className="inline-flex items-center gap-1 min-w-0">
                             {entry.transferToAccount && (
-                              <AccountBrandLogo accountName={entry.transferToAccount} size={18} />
+                              <AccountBrandLogo accountName={entry.transferToAccount} size={20} />
                             )}
                             <span className="truncate">{entry.transferToAccount || '—'}</span>
                           </span>
@@ -670,7 +670,7 @@ export const TransactionList: React.FC<TransactionListProps> = ({
                           <span className="truncate">{catLabel}</span>
                           <span aria-hidden="true">·</span>
                           <span className="inline-flex items-center gap-1.5 min-w-0">
-                            <AccountBrandLogo accountName={entry.paymentMethod} size={18} />
+                            <AccountBrandLogo accountName={entry.paymentMethod} size={20} />
                             <span className="truncate">{entry.paymentMethod}</span>
                           </span>
                         </div>
