@@ -1174,6 +1174,10 @@
           "type": "boolean",
           "description": "Whether read-only access is currently active"
         },
+        "permissions": {
+          "type": "object",
+          "description": "Granular section, shared-only, and month visibility permissions for the viewer"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

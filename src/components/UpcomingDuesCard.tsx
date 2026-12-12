@@ -9,8 +9,8 @@ interface UpcomingDuesCardProps {
   readOnly?: boolean;
   onDismiss: () => void;
   onMarkFeePaid: (fee: UniversityFeeEntry) => Promise<void>;
-  onOpenUniversityFee: () => void;
-  onOpenRecurring: () => void;
+  onOpenUniversityFee?: () => void;
+  onOpenRecurring?: () => void;
 }
 
 export const UpcomingDuesCard: React.FC<UpcomingDuesCardProps> = ({
@@ -94,7 +94,7 @@ export const UpcomingDuesCard: React.FC<UpcomingDuesCardProps> = ({
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Mark Paid</span>
                 </button>
-              ) : (
+              ) : (due.source === 'universityFee' ? onOpenUniversityFee : onOpenRecurring) ? (
                 <button
                   type="button"
                   onClick={due.source === 'universityFee' ? onOpenUniversityFee : onOpenRecurring}
@@ -102,7 +102,7 @@ export const UpcomingDuesCard: React.FC<UpcomingDuesCardProps> = ({
                 >
                   View
                 </button>
-              )}
+              ) : null}
             </div>
           </div>
         ))}

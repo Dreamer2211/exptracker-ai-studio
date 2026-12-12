@@ -31,14 +31,17 @@ import {
   DEFAULT_CURRENCY,
   DEFAULT_UNIVERSITY_FEE_HEADS,
   DEFAULT_UNIVERSITY_FEE_SETTINGS,
+  DEFAULT_VIEWER_PERMISSIONS,
   VALIDATION_LIMITS,
   isNonAccountPaymentMethod,
+  normalizeViewerPermissions,
   type AccountSummary,
   type AccountType,
   type AttachmentParentType,
   type AttachmentRecord,
   type CategoryType,
   type EntryInput,
+  type FlowTimeRange,
   type LedgerEntry,
   type LoanEntryType,
   type MonthlyConfig,
@@ -58,6 +61,7 @@ import {
   type UserCategory,
   type UserProfile,
   type ViewerAccessRecord,
+  type ViewerPermissions,
   type WaqasLoanEntry,
   type WaqasLoanInput,
   type WaqasLoanWithBalance,
@@ -68,6 +72,7 @@ import {
   getCurrentMonthKey,
   getMonthEndISO,
   getTodayISO,
+  isDateInFlowTimeRange,
   shiftMonthKey,
 } from '../utils/formatters';
 
@@ -2087,7 +2092,8 @@ export async function deleteUserAccount(uid: string, accountId: string): Promise
 export function computeAccountSummaries(
   accounts: UserAccount[],
   entries: LedgerEntry[],
-  loans: WaqasLoanEntry[]
+  loans: WaqasLoanEntry[],
+  timeRange: FlowTimeRange = 'all_time'
 ): {
   items: AccountSummary[];
   totalBalance: number;
@@ -2096,22 +2102,58 @@ export function computeAccountSummaries(
   totalOutflow: number;
 } {
   const byKey = new Map<string, AccountSummary>();
+  const periodByKey = new Map<
+    string,
+    {
+      income: number;
+      expense: number;
+      transferIn: number;
+      transferOut: number;
+      loanInflow: number;
+      loanOutflow: number;
+    }
+  >();
+
+  const getPeriodSlot = (key: string) => {
+    let p = periodByKey.get(key);
+    if (!p) {
+      p = {
+        income: 0,
+        expense: 0,
+        transferIn: 0,
+        transferOut: 0,
+        loanInflow: 0,
+        loanOutflow: 0,
+      };
+      periodByKey.set(key, p);
+    }
+    return p;
+  };
 
   for (const acc of accounts) {
     const key = acc.name.trim().toLowerCase();
     if (!key || isNonAccountPaymentMethod(acc.name)) continue;
+    const opening = Number(acc.openingBalance) || 0;
+    const existing = byKey.get(key);
+    if (existing) {
+      existing.openingBalance += opening;
+      existing.currentBalance += opening;
+      continue;
+    }
     byKey.set(key, {
       id: acc.id,
       name: acc.name.trim(),
       accountType: acc.accountType,
-      openingBalance: Number(acc.openingBalance) || 0,
+      openingBalance: opening,
       totalIncome: 0,
       totalExpense: 0,
       totalTransferIn: 0,
       totalTransferOut: 0,
       totalLoanInflow: 0,
       totalLoanOutflow: 0,
-      currentBalance: Number(acc.openingBalance) || 0,
+      periodInflow: 0,
+      periodOutflow: 0,
+      currentBalance: opening,
       transactionCount: 0,
       loanCount: 0,
       isSaved: true,
@@ -2138,6 +2180,8 @@ export function computeAccountSummaries(
       totalTransferOut: 0,
       totalLoanInflow: 0,
       totalLoanOutflow: 0,
+      periodInflow: 0,
+      periodOutflow: 0,
       currentBalance: 0,
       transactionCount: 0,
       loanCount: 0,
@@ -2148,37 +2192,59 @@ export function computeAccountSummaries(
   };
 
   for (const entry of entries) {
+    const inPeriod = isDateInFlowTimeRange(entry.date, timeRange);
     if (entry.type === 'transfer') {
       const fromSlot = ensureSlot(entry.paymentMethod);
       if (fromSlot) {
         fromSlot.transactionCount += 1;
         fromSlot.totalTransferOut = (fromSlot.totalTransferOut || 0) + entry.amount;
+        if (inPeriod) {
+          getPeriodSlot(fromSlot.name.trim().toLowerCase()).transferOut += entry.amount;
+        }
       }
       const toSlot = ensureSlot(entry.transferToAccount || '');
       if (toSlot) {
         toSlot.transactionCount += 1;
         toSlot.totalTransferIn = (toSlot.totalTransferIn || 0) + entry.amount;
+        if (inPeriod) {
+          getPeriodSlot(toSlot.name.trim().toLowerCase()).transferIn += entry.amount;
+        }
       }
       continue;
     }
     const slot = ensureSlot(entry.paymentMethod);
     if (!slot) continue;
+    const slotKey = slot.name.trim().toLowerCase();
     slot.transactionCount += 1;
     if (entry.type === 'income') {
       slot.totalIncome += entry.amount;
+      if (inPeriod) {
+        getPeriodSlot(slotKey).income += entry.amount;
+      }
     } else {
       slot.totalExpense += entry.amount;
+      if (inPeriod) {
+        getPeriodSlot(slotKey).expense += entry.amount;
+      }
     }
   }
 
   for (const loan of loans) {
     const slot = ensureSlot(loan.paymentMethod);
     if (!slot) continue;
+    const slotKey = slot.name.trim().toLowerCase();
+    const inPeriod = isDateInFlowTimeRange(loan.date, timeRange);
     slot.loanCount += 1;
     if (loan.entryType === 'repayment') {
       slot.totalLoanInflow += loan.amount;
+      if (inPeriod) {
+        getPeriodSlot(slotKey).loanInflow += loan.amount;
+      }
     } else {
       slot.totalLoanOutflow += loan.amount;
+      if (inPeriod) {
+        getPeriodSlot(slotKey).loanOutflow += loan.amount;
+      }
     }
   }
 
@@ -2188,25 +2254,50 @@ export function computeAccountSummaries(
   let totalOutflow = 0;
 
   const items = Array.from(byKey.values()).map((slot) => {
+    const slotKey = slot.name.trim().toLowerCase();
     const transferIn = slot.totalTransferIn || 0;
     const transferOut = slot.totalTransferOut || 0;
-    const inflow = slot.totalIncome + transferIn + slot.totalLoanInflow;
-    const outflow = slot.totalExpense + transferOut + slot.totalLoanOutflow;
-    const currentBalance = Math.round((slot.openingBalance + inflow - outflow) * 100) / 100;
+    const allTimeInflow = slot.totalIncome + transferIn + slot.totalLoanInflow;
+    const allTimeOutflow = slot.totalExpense + transferOut + slot.totalLoanOutflow;
+    const currentBalance =
+      Math.round((slot.openingBalance + allTimeInflow - allTimeOutflow) * 100) / 100;
+
+    const p = periodByKey.get(slotKey);
+    const pIncome = p?.income || 0;
+    const pExpense = p?.expense || 0;
+    const pTransferIn = p?.transferIn || 0;
+    const pTransferOut = p?.transferOut || 0;
+    const pLoanIn = p?.loanInflow || 0;
+    const pLoanOut = p?.loanOutflow || 0;
+
     totalBalance += currentBalance;
     totalOpeningBalance += slot.openingBalance;
-    totalInflow += slot.totalIncome + slot.totalLoanInflow;
-    totalOutflow += slot.totalExpense + slot.totalLoanOutflow;
+    // Exclude transfers from global Inflow / Outflow totals
+    totalInflow += pIncome + pLoanIn;
+    totalOutflow += pExpense + pLoanOut;
+
     return {
       ...slot,
+      openingBalance: Math.round(slot.openingBalance * 100) / 100,
       totalIncome: Math.round(slot.totalIncome * 100) / 100,
       totalExpense: Math.round(slot.totalExpense * 100) / 100,
       totalTransferIn: Math.round(transferIn * 100) / 100,
       totalTransferOut: Math.round(transferOut * 100) / 100,
       totalLoanInflow: Math.round(slot.totalLoanInflow * 100) / 100,
       totalLoanOutflow: Math.round(slot.totalLoanOutflow * 100) / 100,
+      periodInflow: Math.round((pIncome + pTransferIn + pLoanIn) * 100) / 100,
+      periodOutflow: Math.round((pExpense + pTransferOut + pLoanOut) * 100) / 100,
       currentBalance,
     };
+  });
+
+  // Always pin Cash first while preserving the existing order of all other accounts
+  items.sort((a, b) => {
+    const aCash = a.name.trim().toLowerCase() === 'cash';
+    const bCash = b.name.trim().toLowerCase() === 'cash';
+    if (aCash && !bCash) return -1;
+    if (!aCash && bCash) return 1;
+    return 0;
   });
 
   return {
@@ -4459,6 +4550,7 @@ export async function resolveUserViewerAccess(
       label: String(data.label || ''),
       role: 'viewer',
       active: true,
+      permissions: normalizeViewerPermissions(data.permissions),
       createdAt: data.createdAt,
       updatedAt: data.updatedAt,
     };
@@ -4510,6 +4602,7 @@ export function subscribeViewerSelfAccess(
         label: String(data.label || ''),
         role: 'viewer',
         active: true,
+        permissions: normalizeViewerPermissions(data.permissions),
         createdAt: data.createdAt,
         updatedAt: data.updatedAt,
       });
@@ -4544,6 +4637,7 @@ export function subscribeAuthorizedViewers(
           label: String(data.label || ''),
           role: 'viewer',
           active: data.active === true,
+          permissions: normalizeViewerPermissions(data.permissions),
           createdAt: data.createdAt,
           updatedAt: data.updatedAt,
         };
@@ -4582,27 +4676,41 @@ export async function grantViewerAccessByEmail(
     const existingListSnap = await getDocs(
       query(collection(db, 'viewerAccess'), where('ownerUid', '==', ownerUser.uid), limit(50))
     );
-    const alreadyOwned = existingListSnap.docs.some((d) => d.id === viewerEmail);
+    const existingDoc = existingListSnap.docs.find((d) => d.id === viewerEmail);
 
-    if (alreadyOwned) {
+    if (existingDoc) {
+      const prevData = existingDoc.data() as Partial<ViewerAccessRecord>;
+      const nextPermissions = normalizeViewerPermissions(prevData.permissions);
       await updateDoc(ref, {
         ownerEmail,
         label,
         active: true,
         updatedAt: serverTimestamp(),
       });
-    } else {
-      await setDoc(ref, {
+      return {
+        id: viewerEmail,
         ownerUid: ownerUser.uid,
         ownerEmail,
         viewerEmail,
         label,
         role: 'viewer',
         active: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+        permissions: nextPermissions,
+      };
     }
+
+    const defaultPermissions = { ...DEFAULT_VIEWER_PERMISSIONS, allowedMonths: [] };
+    await setDoc(ref, {
+      ownerUid: ownerUser.uid,
+      ownerEmail,
+      viewerEmail,
+      label,
+      role: 'viewer',
+      active: true,
+      permissions: defaultPermissions,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
 
     return {
       id: viewerEmail,
@@ -4612,6 +4720,7 @@ export async function grantViewerAccessByEmail(
       label,
       role: 'viewer',
       active: true,
+      permissions: defaultPermissions,
     };
   } catch (error) {
     const msg = error instanceof Error ? error.message.toLowerCase() : '';
@@ -4703,6 +4812,35 @@ export async function toggleViewerAccess(
       active: Boolean(active),
       updatedAt: serverTimestamp(),
     });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateViewerPermissions(
+  ownerUid: string,
+  rawViewerEmail: string,
+  rawPermissions: ViewerPermissions
+): Promise<ViewerPermissions> {
+  assertCanWrite('update viewer permissions');
+  const viewerEmail = normalizeViewerEmail(rawViewerEmail);
+  const permissions = normalizeViewerPermissions(rawPermissions);
+  const ref = doc(db, 'viewerAccess', viewerEmail);
+  const path = `viewerAccess/${viewerEmail}`;
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      throw new Error('Viewer access record not found.');
+    }
+    const existingData = snap.data() as Partial<ViewerAccessRecord>;
+    if (existingData.ownerUid !== ownerUid) {
+      throw new Error('Only the ledger owner can modify this viewer.');
+    }
+    await updateDoc(ref, {
+      permissions,
+      updatedAt: serverTimestamp(),
+    });
+    return permissions;
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }

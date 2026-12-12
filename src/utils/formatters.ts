@@ -1,3 +1,5 @@
+import type { FlowTimeRange, ViewerPermissions } from '../types';
+
 export function getTodayISO(): string {
   const now = new Date();
   const y = now.getFullYear();
@@ -145,5 +147,93 @@ export function addMonthsClampedISO(anchorDateStr: string, deltaMonths: number):
   const maxDay = getDaysInMonth(targetYear, targetMonth);
   const clampedDay = Math.min(parts.day, maxDay);
   return formatISODateParts(targetYear, targetMonth, clampedDay);
+}
+
+export const FLOW_TIME_RANGE_OPTIONS: Array<{
+  id: FlowTimeRange;
+  label: string;
+  shortLabel: string;
+}> = [
+  { id: 'this_week', label: 'This Week', shortLabel: 'Week' },
+  { id: 'this_month', label: 'This Month', shortLabel: 'Month' },
+  { id: '3_months', label: '3 Months', shortLabel: '3M' },
+  { id: '6_months', label: '6 Months', shortLabel: '6M' },
+  { id: '1_year', label: '1 Year', shortLabel: '1Y' },
+  { id: 'all_time', label: 'All Time', shortLabel: 'All' },
+];
+
+export function getFlowTimeRangeBounds(
+  range: FlowTimeRange,
+  referenceDate?: Date
+): { startISO: string | null; endISO: string | null } {
+  if (range === 'all_time') {
+    return { startISO: null, endISO: null };
+  }
+  const ref = referenceDate || new Date();
+  const todayISO = formatISODateParts(ref.getFullYear(), ref.getMonth() + 1, ref.getDate());
+
+  if (range === 'this_week') {
+    const dayOfWeek = ref.getDay(); // 0 = Sun, 1 = Mon, ...
+    const diffToMon = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+    const startISO = addDaysISO(todayISO, -diffToMon);
+    const endISO = addDaysISO(startISO, 6);
+    return { startISO, endISO };
+  }
+
+  if (range === 'this_month') {
+    const monthKey = todayISO.slice(0, 7);
+    return { startISO: `${monthKey}-01`, endISO: getMonthEndISO(monthKey) };
+  }
+
+  if (range === '3_months') {
+    return { startISO: addMonthsClampedISO(todayISO, -3), endISO: todayISO };
+  }
+
+  if (range === '6_months') {
+    return { startISO: addMonthsClampedISO(todayISO, -6), endISO: todayISO };
+  }
+
+  return { startISO: addMonthsClampedISO(todayISO, -12), endISO: todayISO };
+}
+
+export function isDateInFlowTimeRange(
+  dateStr: string,
+  range: FlowTimeRange,
+  referenceDate?: Date
+): boolean {
+  if (range === 'all_time') return true;
+  if (!dateStr) return false;
+  const d = dateStr.trim().slice(0, 10);
+  if (!d) return false;
+  const { startISO, endISO } = getFlowTimeRangeBounds(range, referenceDate);
+  if (startISO && d < startISO) return false;
+  if (endISO && d > endISO) return false;
+  return true;
+}
+
+export function isMonthAllowedForViewer(
+  monthKey: string,
+  permissions?: ViewerPermissions | null
+): boolean {
+  if (!permissions || permissions.monthScope === 'all') return true;
+  const cleanMonth = (monthKey || '').trim().slice(0, 7);
+  if (!/^[0-9]{4}-[0-9]{2}$/.test(cleanMonth)) return false;
+
+  const currentMonth = getCurrentMonthKey();
+  if (permissions.monthScope === 'current_month') {
+    return cleanMonth === currentMonth;
+  }
+  if (permissions.monthScope === 'last_3_months') {
+    const m1 = shiftMonthKey(currentMonth, -1);
+    const m2 = shiftMonthKey(currentMonth, -2);
+    return cleanMonth === currentMonth || cleanMonth === m1 || cleanMonth === m2;
+  }
+  if (permissions.monthScope === 'specific_months') {
+    if (!Array.isArray(permissions.allowedMonths) || permissions.allowedMonths.length === 0) {
+      return false;
+    }
+    return permissions.allowedMonths.includes(cleanMonth);
+  }
+  return true;
 }
 

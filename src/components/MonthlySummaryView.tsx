@@ -32,9 +32,11 @@ import type {
 } from '../types';
 import { getAccountBrandTheme } from '../utils/accountBrandTheme';
 import {
+  FLOW_TIME_RANGE_OPTIONS,
   formatCurrency,
   formatMonthLabel,
   getCurrentMonthKey,
+  isDateInFlowTimeRange,
   shiftMonthKey,
 } from '../utils/formatters';
 import { AccountBrandLogo } from './AccountBrandLogo';
@@ -62,6 +64,9 @@ interface MonthlySummaryViewProps {
   };
   accountSummaries?: AccountSummary[];
   totalAccountsBalance?: number;
+  allEntries?: LedgerEntry[];
+  periodInflow?: number;
+  periodOutflow?: number;
   onSelectAccount?: (accountName: string) => void;
   onSelectCategory?: (categoryName: string, type: CategoryType) => void;
   onAddEntry?: () => void;
@@ -108,6 +113,9 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
   loanStats,
   accountSummaries,
   totalAccountsBalance,
+  allEntries,
+  periodInflow,
+  periodOutflow,
   onSelectAccount,
   onSelectCategory,
   onAddEntry,
@@ -117,11 +125,47 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
   onOpenLoanTab,
   budgetAlertsEnabled = true,
 }) => {
-  const { maskBalances, theme } = useAppPreferences();
+  const { maskBalances, theme, flowTimeRange, setFlowTimeRange } = useAppPreferences();
   const isDark = theme === 'dark';
   const prefersReducedMotion = useReducedMotion();
   const shouldMask = (!readOnly || viewerMode) && maskBalances;
   const fmt = (amount: number) => (shouldMask ? 'Rs. •••••' : formatCurrency(amount, currency));
+
+  const hasFlowHorizon =
+    typeof periodInflow === 'number' || typeof periodOutflow === 'number' || Boolean(allEntries);
+
+  const syncedFlows = useMemo(() => {
+    if (typeof periodInflow === 'number' && typeof periodOutflow === 'number') {
+      return { inflow: periodInflow, outflow: periodOutflow };
+    }
+    const source = allEntries || monthEntries;
+    let inflow = 0;
+    let outflow = 0;
+    for (const e of source) {
+      if (e.type === 'transfer' || e.category.trim().toLowerCase() === 'transfer') continue;
+      if (!isDateInFlowTimeRange(e.date, flowTimeRange)) continue;
+      if (e.type === 'income') inflow += e.amount;
+      else if (e.type === 'expense') outflow += e.amount;
+    }
+    return {
+      inflow: Math.round(inflow * 100) / 100,
+      outflow: Math.round(outflow * 100) / 100,
+    };
+  }, [periodInflow, periodOutflow, allEntries, monthEntries, flowTimeRange]);
+
+  const sortedAccountSummaries = useMemo(() => {
+    if (!accountSummaries) return undefined;
+    return [...accountSummaries].sort((a, b) => {
+      const aCash = a.name.trim().toLowerCase() === 'cash';
+      const bCash = b.name.trim().toLowerCase() === 'cash';
+      if (aCash && !bCash) return -1;
+      if (!aCash && bCash) return 1;
+      return 0;
+    });
+  }, [accountSummaries]);
+
+  const activeRangeLabel =
+    FLOW_TIME_RANGE_OPTIONS.find((opt) => opt.id === flowTimeRange)?.label || 'All Time';
 
   const openingBalance = monthlyConfig?.openingBalance || 0;
   const savedBudgets = monthlyConfig?.categoryBudgets || {};
@@ -602,7 +646,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
         </div>
 
         {/* 4 Summary Metrics Grid inside Hero */}
-        <div className="mt-4 sm:mt-5 grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+        <div className="mt-4 sm:mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
           {/* Opening Balance */}
           <div className="rounded-2xl bg-white/10 px-3 py-2.5 sm:px-3.5 sm:py-3 min-w-0">
             <div className="flex items-center justify-between gap-1 text-xs font-medium text-slate-300 min-w-0">
@@ -666,7 +710,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
               </form>
             ) : (
               <div className="min-w-0">
-                <p className="font-display text-base sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+                <p className="font-display text-sm sm:text-base font-bold tabular-nums text-white mt-1 whitespace-nowrap">
                   {shouldMask
                     ? 'Rs. •••••'
                     : `${openingBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(openingBalance), currency)}`}
@@ -690,35 +734,35 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
           </div>
 
           {/* Total Income */}
-          <div className="rounded-2xl bg-white/10 px-3 py-2.5 sm:px-3.5 sm:py-3 min-w-0">
+          <div className="rounded-2xl bg-white/10 px-3 py-2.5 sm:px-3.5 sm:py-3 flex items-center justify-between gap-2 sm:block min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-300 min-w-0">
               <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Total Income</span>
+              <span>Total Income</span>
             </div>
-            <p className="font-display text-base sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+            <p className="font-display text-sm sm:text-base font-bold tabular-nums text-white sm:mt-1 whitespace-nowrap">
               {fmt(totalIncome)}
             </p>
           </div>
 
           {/* Total Expense */}
-          <div className="rounded-2xl bg-white/10 px-3 py-2.5 sm:px-3.5 sm:py-3 min-w-0">
+          <div className="rounded-2xl bg-white/10 px-3 py-2.5 sm:px-3.5 sm:py-3 flex items-center justify-between gap-2 sm:block min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-medium text-rose-300 min-w-0">
               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Total Expense</span>
+              <span>Total Expense</span>
             </div>
-            <p className="font-display text-base sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+            <p className="font-display text-sm sm:text-base font-bold tabular-nums text-white sm:mt-1 whitespace-nowrap">
               {fmt(totalExpense)}
             </p>
           </div>
 
           {/* Net Cash Flow */}
-          <div className="rounded-2xl bg-white/10 px-3 py-2.5 sm:px-3.5 sm:py-3 min-w-0">
+          <div className="rounded-2xl bg-white/10 px-3 py-2.5 sm:px-3.5 sm:py-3 flex items-center justify-between gap-2 sm:block min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-medium text-teal-200 min-w-0">
               <Scale className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Net Cash Flow</span>
+              <span>Net Cash Flow</span>
             </div>
             <p
-              className={`font-display text-base sm:text-lg font-bold tabular-nums mt-1 truncate ${
+              className={`font-display text-sm sm:text-base font-bold tabular-nums sm:mt-1 whitespace-nowrap ${
                 netCashFlow >= 0 ? 'text-emerald-300' : 'text-rose-300'
               }`}
             >
@@ -729,6 +773,70 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Synced Cash Flow Period Strip (Shared with Accounts) */}
+      {hasFlowHorizon && (
+        <section
+          aria-label="Inflow and outflow period overview"
+          className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-sm space-y-3.5 min-w-0 overflow-hidden"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <h2 className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                Inflow &amp; Outflow · {activeRangeLabel}
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Synced with Accounts · Transfers between your own accounts are excluded
+              </p>
+            </div>
+            <div
+              role="group"
+              aria-label="Summary inflow and outflow time range"
+              className="flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 dark:bg-slate-800 p-1"
+            >
+              {FLOW_TIME_RANGE_OPTIONS.map((opt) => {
+                const selected = flowTimeRange === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setFlowTimeRange(opt.id)}
+                    className={`min-h-[28px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                      selected
+                        ? 'bg-white dark:bg-slate-900 text-teal-700 dark:text-teal-300 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 sm:gap-3">
+            <div className="rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/35 border border-emerald-200/60 dark:border-emerald-900/50 px-3.5 py-2.5 flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                <ArrowDownLeft className="w-4 h-4 shrink-0" />
+                <span>Total Inflow</span>
+              </div>
+              <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-emerald-900 dark:text-emerald-200 whitespace-nowrap">
+                {fmt(syncedFlows.inflow)}
+              </span>
+            </div>
+            <div className="rounded-2xl bg-rose-50/70 dark:bg-rose-950/35 border border-rose-200/60 dark:border-rose-900/50 px-3.5 py-2.5 flex items-center justify-between gap-2 min-w-0">
+              <div className="flex items-center gap-2 text-xs font-semibold text-rose-800 dark:text-rose-300">
+                <ArrowUpRight className="w-4 h-4 shrink-0" />
+                <span>Total Outflow</span>
+              </div>
+              <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-rose-900 dark:text-rose-200 whitespace-nowrap">
+                {fmt(syncedFlows.outflow)}
+              </span>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Category Budgets & Visual Progress Section */}
       <section
@@ -1580,7 +1688,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
       )}
 
       {/* Accounts Overview Strip */}
-      {(!readOnly || viewerMode) && accountSummaries && accountSummaries.length > 0 && (
+      {(!readOnly || viewerMode) && sortedAccountSummaries && sortedAccountSummaries.length > 0 && (
         <section
           aria-label="Accounts and Live PKR Balances"
           className="rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 shadow-sm min-w-0 overflow-hidden"
@@ -1595,8 +1703,8 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
                   Accounts &amp; Balances (PKR)
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums break-words">
-                  Total across {accountSummaries.length} accounts:{' '}
-                  <strong className="font-mono text-slate-900 dark:text-white">
+                  Total across {sortedAccountSummaries.length} accounts:{' '}
+                  <strong className="font-mono text-slate-900 dark:text-white whitespace-nowrap">
                     {shouldMask
                       ? 'Rs. •••••'
                       : `${(totalAccountsBalance ?? 0) < 0 ? '-' : ''}${formatCurrency(Math.abs(totalAccountsBalance ?? 0), currency)}`}
@@ -1618,7 +1726,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
           </div>
 
           <div className="grid grid-cols-1 min-[380px]:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-            {accountSummaries.slice(0, 8).map((acc) => {
+            {sortedAccountSummaries.slice(0, 8).map((acc) => {
               const totalCount = acc.transactionCount + acc.loanCount;
               const brand = getAccountBrandTheme(acc.name, acc.accountType);
               return (
@@ -1654,7 +1762,7 @@ export const MonthlySummaryView: React.FC<MonthlySummaryViewProps> = ({
                   </div>
                   <div className="px-3.5 py-2.5 flex-1">
                     <p
-                      className={`font-mono text-base font-extrabold tabular-nums truncate ${
+                      className={`font-mono text-sm sm:text-base font-extrabold tabular-nums whitespace-nowrap ${
                         acc.currentBalance < 0
                           ? 'text-rose-700 dark:text-rose-400'
                           : 'text-slate-900 dark:text-white'

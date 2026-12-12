@@ -8,6 +8,79 @@ export type UniversityFeeStatus = 'paid' | 'partial' | 'pending';
 export type AttachmentParentType = 'entry' | 'universityFee';
 export type AppThemeMode = 'light' | 'dark';
 export type UserRole = 'owner' | 'viewer';
+export type FlowTimeRange =
+  | 'this_week'
+  | 'this_month'
+  | '3_months'
+  | '6_months'
+  | '1_year'
+  | 'all_time';
+
+export type ViewerMonthScope =
+  | 'all'
+  | 'current_month'
+  | 'last_3_months'
+  | 'specific_months';
+
+export interface ViewerPermissions {
+  canViewSummary: boolean;
+  canViewTransactions: boolean;
+  canViewAccounts: boolean;
+  canViewWaqasLoan: boolean;
+  canViewUniFee: boolean;
+  canViewRecurring: boolean;
+  sharedOnly: boolean;
+  monthScope: ViewerMonthScope;
+  allowedMonths: string[];
+}
+
+export const DEFAULT_VIEWER_PERMISSIONS: ViewerPermissions = {
+  canViewSummary: true,
+  canViewTransactions: true,
+  canViewAccounts: true,
+  canViewWaqasLoan: true,
+  canViewUniFee: true,
+  canViewRecurring: true,
+  sharedOnly: false,
+  monthScope: 'all',
+  allowedMonths: [],
+};
+
+export function normalizeViewerPermissions(
+  raw?: Partial<ViewerPermissions> | null
+): ViewerPermissions {
+  const scope = raw?.monthScope;
+  const monthScope: ViewerMonthScope =
+    scope === 'current_month' ||
+    scope === 'last_3_months' ||
+    scope === 'specific_months'
+      ? scope
+      : 'all';
+
+  const allowedMonths = Array.isArray(raw?.allowedMonths)
+    ? Array.from(
+        new Set(
+          raw.allowedMonths.filter(
+            (m): m is string => typeof m === 'string' && /^[0-9]{4}-[0-9]{2}$/.test(m)
+          )
+        )
+      )
+        .sort((a, b) => b.localeCompare(a))
+        .slice(0, 36)
+    : [];
+
+  return {
+    canViewSummary: raw?.canViewSummary !== false,
+    canViewTransactions: raw?.canViewTransactions !== false,
+    canViewAccounts: raw?.canViewAccounts !== false,
+    canViewWaqasLoan: raw?.canViewWaqasLoan !== false,
+    canViewUniFee: raw?.canViewUniFee !== false,
+    canViewRecurring: raw?.canViewRecurring !== false,
+    sharedOnly: raw?.sharedOnly === true,
+    monthScope,
+    allowedMonths,
+  };
+}
 
 export interface ViewerAccessRecord {
   id: string; // normalized lowercase viewer email
@@ -17,6 +90,7 @@ export interface ViewerAccessRecord {
   label: string;
   role: 'viewer';
   active: boolean;
+  permissions?: ViewerPermissions;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -264,6 +338,8 @@ export interface AccountSummary {
   totalTransferOut?: number;
   totalLoanInflow: number;
   totalLoanOutflow: number;
+  periodInflow?: number;
+  periodOutflow?: number;
   currentBalance: number;
   transactionCount: number;
   loanCount: number;

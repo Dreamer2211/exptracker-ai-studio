@@ -94,6 +94,7 @@ import {
   subscribeWaqasLoans,
   syncRecurringRulesHorizon,
   toggleViewerAccess,
+  updateViewerPermissions,
 } from './services/ledgerService';
 import { setWriteAccessState } from './services/writeGuard';
 import {
@@ -155,8 +156,10 @@ import {
 } from './services/otaUpdateService';
 import {
   DEFAULT_CURRENCY,
+  DEFAULT_VIEWER_PERMISSIONS,
   DIRECT_THIRD_PARTY_METHOD,
   VALIDATION_LIMITS,
+  normalizeViewerPermissions,
   type AttachmentRecord,
   type CategoryType,
   type EntryInput,
@@ -176,12 +179,19 @@ import {
   type UserProfile,
   type UserRole,
   type ViewerAccessRecord,
+  type ViewerPermissions,
   type WaqasLoanCompanionExpense,
   type WaqasLoanEntry,
   type WaqasLoanInput,
 } from './types';
 import { downloadImportTemplateExcel, exportMonthlyExcel } from './utils/exportExcel';
-import { formatMonthLabel, getCurrentMonthKey, getTodayISO, shiftMonthKey } from './utils/formatters';
+import {
+  formatMonthLabel,
+  getCurrentMonthKey,
+  getTodayISO,
+  isMonthAllowedForViewer,
+  shiftMonthKey,
+} from './utils/formatters';
 import type { CompressedImageResult } from './utils/imageCompression';
 import { remapDateToMonth, type ParsedExcelWorkbook } from './utils/importExcel';
 
@@ -237,6 +247,7 @@ export default function App() {
     markTourCompleted,
     quickLogTemplates,
     saveQuickLogTemplates,
+    flowTimeRange,
   } = useAppPreferences();
 
   const [urlShareToken, setUrlShareToken] = useState<string | null>(getInitialShareToken);
@@ -269,6 +280,9 @@ export default function App() {
           label: cachedUser.viewerLabel || '',
           role: 'viewer',
           active: true,
+          permissions: cachedUser.viewerPermissions
+            ? normalizeViewerPermissions(cachedUser.viewerPermissions)
+            : DEFAULT_VIEWER_PERMISSIONS,
           createdAt: '',
         }
       : null
@@ -373,6 +387,37 @@ export default function App() {
   const isReadOnlyViewer = !activeShareToken && userRole === 'viewer';
   const isRoleReadyForUser = !user || roleResolvedUid === user.uid;
 
+  const viewerPermissions = useMemo<ViewerPermissions>(() => {
+    if (!isReadOnlyViewer) return DEFAULT_VIEWER_PERMISSIONS;
+    return normalizeViewerPermissions(viewerAccessInfo?.permissions);
+  }, [isReadOnlyViewer, viewerAccessInfo?.permissions]);
+
+  const viewerAllowedTabs = useMemo<AppTab[]>(() => {
+    if (!isReadOnlyViewer) {
+      return [
+        'summary',
+        'transactions',
+        'recurring',
+        'accounts',
+        'unifee',
+        'loan',
+        'breakdown',
+        'backup',
+        'settings',
+      ];
+    }
+    const tabs: AppTab[] = [];
+    if (viewerPermissions.canViewSummary) tabs.push('summary');
+    if (viewerPermissions.canViewTransactions) tabs.push('transactions');
+    if (viewerPermissions.canViewRecurring) tabs.push('recurring');
+    if (viewerPermissions.canViewAccounts) tabs.push('accounts');
+    if (viewerPermissions.canViewUniFee) tabs.push('unifee');
+    if (viewerPermissions.canViewWaqasLoan) tabs.push('loan');
+    if (viewerPermissions.canViewSummary) tabs.push('breakdown');
+    tabs.push('settings');
+    return tabs;
+  }, [isReadOnlyViewer, viewerPermissions]);
+
   useEffect(() => {
     setWriteAccessState({
       role: userRole,
@@ -382,10 +427,16 @@ export default function App() {
   }, [userRole, effectiveActorUid, effectiveUid]);
 
   useEffect(() => {
-    if (isReadOnlyViewer && activeTab === 'backup') {
-      setActiveTab('summary');
+    if (isReadOnlyViewer && !viewerAllowedTabs.includes(activeTab)) {
+      setActiveTab(viewerAllowedTabs[0] || 'settings');
     }
-  }, [isReadOnlyViewer, activeTab]);
+  }, [isReadOnlyViewer, activeTab, viewerAllowedTabs]);
+
+  useEffect(() => {
+    if (isReadOnlyViewer && selectedAccountName && !viewerPermissions.canViewAccounts) {
+      setSelectedAccountName(null);
+    }
+  }, [isReadOnlyViewer, selectedAccountName, viewerPermissions.canViewAccounts]);
 
   const applySnapshotToState = useCallback((snapshot: CachedLedgerSnapshot) => {
     if (snapshot.profile) {
@@ -580,6 +631,9 @@ export default function App() {
             : {}),
           ...(sameActor && prevCached?.ownerEmail ? { ownerEmail: prevCached.ownerEmail } : {}),
           ...(sameActor && prevCached?.viewerLabel ? { viewerLabel: prevCached.viewerLabel } : {}),
+          ...(sameActor && prevCached?.viewerPermissions
+            ? { viewerPermissions: prevCached.viewerPermissions }
+            : {}),
         };
         saveCachedUserSnapshot(snapshot);
         setCachedUser(snapshot);
@@ -653,6 +707,9 @@ export default function App() {
               label: prevCached.viewerLabel || '',
               role: 'viewer',
               active: true,
+              permissions: prevCached.viewerPermissions
+                ? normalizeViewerPermissions(prevCached.viewerPermissions)
+                : DEFAULT_VIEWER_PERMISSIONS,
               createdAt: '',
             };
           }
@@ -670,6 +727,9 @@ export default function App() {
           label: prevCached.viewerLabel || '',
           role: 'viewer',
           active: true,
+          permissions: prevCached.viewerPermissions
+            ? normalizeViewerPermissions(prevCached.viewerPermissions)
+            : DEFAULT_VIEWER_PERMISSIONS,
           createdAt: '',
         };
       }
@@ -705,6 +765,7 @@ export default function App() {
           ? {
               ownerEmail: resolvedRecord.ownerEmail,
               viewerLabel: resolvedRecord.label,
+              viewerPermissions: normalizeViewerPermissions(resolvedRecord.permissions),
             }
           : {}),
       };
@@ -718,7 +779,7 @@ export default function App() {
     };
   }, [user, urlShareToken]);
 
-  // Real-time listener to revoke/pause Read-Only Viewer access immediately if owner changes it
+  // Real-time listener to revoke/pause Read-Only Viewer access or update permissions immediately
   useEffect(() => {
     if (!user || userRole !== 'viewer' || roleResolvedUid !== user.uid || urlShareToken) {
       return;
@@ -740,6 +801,13 @@ export default function App() {
         );
       } else {
         setViewerAccessInfo(record);
+        const latestCached = getCachedUserSnapshot();
+        if (latestCached && latestCached.uid === user.uid) {
+          saveCachedUserSnapshot({
+            ...latestCached,
+            viewerPermissions: normalizeViewerPermissions(record.permissions),
+          });
+        }
       }
     });
   }, [user, userRole, roleResolvedUid, urlShareToken]);
@@ -1155,8 +1223,9 @@ export default function App() {
         setSelectedAccountName(null);
         return;
       }
-      if (activeTab !== 'summary') {
-        setActiveTab('summary');
+      const homeTab = isReadOnlyViewer ? viewerAllowedTabs[0] || 'settings' : 'summary';
+      if (activeTab !== homeTab) {
+        setActiveTab(homeTab);
         return;
       }
 
@@ -1193,6 +1262,8 @@ export default function App() {
     deletingEntry,
     activeTab,
     selectedAccountName,
+    isReadOnlyViewer,
+    viewerAllowedTabs,
   ]);
 
   // Automatically populate upcoming recurring occurrences across future months when online (Owner only)
@@ -1255,11 +1326,76 @@ export default function App() {
     selectedMonth,
   ]);
 
+  // Viewer-scoped filtered views (in-memory enforcement for Read-Only Viewers)
+  const visibleEntries = useMemo(() => {
+    if (!isReadOnlyViewer) return entries;
+    return entries.filter((e) => {
+      if (viewerPermissions.sharedOnly && e.includeInShare === false) return false;
+      if (!isMonthAllowedForViewer(e.monthKey, viewerPermissions)) return false;
+      return true;
+    });
+  }, [isReadOnlyViewer, entries, viewerPermissions]);
+
+  const visibleLoans = useMemo(() => {
+    if (!isReadOnlyViewer) return loans;
+    if (!viewerPermissions.canViewWaqasLoan) return [];
+    return loans.filter((l) => isMonthAllowedForViewer(l.date.slice(0, 7), viewerPermissions));
+  }, [isReadOnlyViewer, loans, viewerPermissions]);
+
+  const visibleUniversityFees = useMemo(() => {
+    if (!isReadOnlyViewer) return universityFees;
+    if (!viewerPermissions.canViewUniFee) return [];
+    if (viewerPermissions.monthScope === 'all') return universityFees;
+    return universityFees.filter((f) => {
+      const mKey = (f.date || f.dueDate || '').slice(0, 7);
+      if (mKey && isMonthAllowedForViewer(mKey, viewerPermissions)) return true;
+      return (f.installments || []).some((inst) =>
+        isMonthAllowedForViewer((inst.date || '').slice(0, 7), viewerPermissions)
+      );
+    });
+  }, [isReadOnlyViewer, universityFees, viewerPermissions]);
+
+  const visibleRecurringRules = useMemo(() => {
+    if (!isReadOnlyViewer) return recurringRules;
+    if (!viewerPermissions.canViewRecurring) return [];
+    if (viewerPermissions.sharedOnly) {
+      return recurringRules.filter((r) => r.includeInShare !== false);
+    }
+    return recurringRules;
+  }, [isReadOnlyViewer, recurringRules, viewerPermissions]);
+
+  const visibleMonthlyConfigs = useMemo(() => {
+    if (!isReadOnlyViewer || viewerPermissions.monthScope === 'all') {
+      return monthlyConfigs;
+    }
+    const next: Record<string, MonthlyConfig> = {};
+    for (const [mKey, cfg] of Object.entries(monthlyConfigs)) {
+      if (isMonthAllowedForViewer(mKey, viewerPermissions)) {
+        next[mKey] = cfg;
+      }
+    }
+    return next;
+  }, [isReadOnlyViewer, monthlyConfigs, viewerPermissions]);
+
   // Upcoming Dues & Native Local Notification Sync
   const upcomingDues = useMemo(
-    () => computeUpcomingDues(universityFees, recurringRules, 3),
-    [universityFees, recurringRules]
+    () =>
+      computeUpcomingDues(
+        isReadOnlyViewer ? visibleUniversityFees : universityFees,
+        isReadOnlyViewer ? visibleRecurringRules : recurringRules,
+        3
+      ),
+    [isReadOnlyViewer, visibleUniversityFees, universityFees, visibleRecurringRules, recurringRules]
   );
+
+  const visibleUpcomingDues = useMemo(() => {
+    if (!isReadOnlyViewer) return upcomingDues;
+    return upcomingDues.filter((due) => {
+      if (due.source === 'universityFee' && !viewerPermissions.canViewUniFee) return false;
+      if (due.source === 'recurring' && !viewerPermissions.canViewRecurring) return false;
+      return isMonthAllowedForViewer(due.dueDate.slice(0, 7), viewerPermissions);
+    });
+  }, [isReadOnlyViewer, upcomingDues, viewerPermissions]);
 
   useEffect(() => {
     if (!effectiveUid || activeShareToken || isReadOnlyViewer) return;
@@ -1291,19 +1427,66 @@ export default function App() {
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [entries, monthlyConfigs, selectedMonth]);
 
+  const visibleAvailableMonths = useMemo(() => {
+    if (!isReadOnlyViewer || viewerPermissions.monthScope === 'all') {
+      return availableMonths;
+    }
+    const set = new Set<string>();
+    for (const m of availableMonths) {
+      if (isMonthAllowedForViewer(m, viewerPermissions)) {
+        set.add(m);
+      }
+    }
+    if (viewerPermissions.monthScope === 'specific_months') {
+      for (const m of viewerPermissions.allowedMonths) {
+        if (isMonthAllowedForViewer(m, viewerPermissions)) {
+          set.add(m);
+        }
+      }
+    }
+    const curr = getCurrentMonthKey();
+    if (isMonthAllowedForViewer(curr, viewerPermissions)) {
+      set.add(curr);
+    }
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [isReadOnlyViewer, viewerPermissions, availableMonths]);
+
+  useEffect(() => {
+    if (
+      isReadOnlyViewer &&
+      visibleAvailableMonths.length > 0 &&
+      !visibleAvailableMonths.includes(selectedMonth)
+    ) {
+      setSelectedMonth(visibleAvailableMonths[0]);
+    }
+  }, [isReadOnlyViewer, visibleAvailableMonths, selectedMonth]);
+
+  const handleSelectMonthSafe = useCallback(
+    (nextMonth: string) => {
+      if (isReadOnlyViewer && !isMonthAllowedForViewer(nextMonth, viewerPermissions)) {
+        return;
+      }
+      setSelectedMonth(nextMonth);
+    },
+    [isReadOnlyViewer, viewerPermissions]
+  );
+
   const monthEntries = useMemo(
-    () => entries.filter((e) => e.monthKey === selectedMonth),
-    [entries, selectedMonth]
+    () => visibleEntries.filter((e) => e.monthKey === selectedMonth),
+    [visibleEntries, selectedMonth]
   );
 
   const previousMonthKey = useMemo(() => shiftMonthKey(selectedMonth, -1), [selectedMonth]);
-  const previousMonthConfig = monthlyConfigs[previousMonthKey] || null;
+  const previousMonthConfig = visibleMonthlyConfigs[previousMonthKey] || null;
 
   const previousMonthClosingBalance = useMemo(() => {
-    const prevEntries = entries.filter((e) => e.monthKey === previousMonthKey);
-    const hasConfig = Boolean(monthlyConfigs[previousMonthKey]);
+    if (isReadOnlyViewer && !isMonthAllowedForViewer(previousMonthKey, viewerPermissions)) {
+      return null;
+    }
+    const prevEntries = visibleEntries.filter((e) => e.monthKey === previousMonthKey);
+    const hasConfig = Boolean(visibleMonthlyConfigs[previousMonthKey]);
     if (!hasConfig && prevEntries.length === 0) return null;
-    const prevOpening = monthlyConfigs[previousMonthKey]?.openingBalance || 0;
+    const prevOpening = visibleMonthlyConfigs[previousMonthKey]?.openingBalance || 0;
     const prevIncome = prevEntries
       .filter((e) => e.type === 'income' && e.category.trim().toLowerCase() !== 'transfer')
       .reduce((s, e) => s + e.amount, 0);
@@ -1311,23 +1494,43 @@ export default function App() {
       .filter((e) => e.type === 'expense' && e.category.trim().toLowerCase() !== 'transfer')
       .reduce((s, e) => s + e.amount, 0);
     return prevOpening + prevIncome - prevExpense;
-  }, [entries, monthlyConfigs, previousMonthKey]);
+  }, [
+    isReadOnlyViewer,
+    viewerPermissions,
+    visibleEntries,
+    visibleMonthlyConfigs,
+    previousMonthKey,
+  ]);
 
-  const loanLedger = useMemo(() => computeWaqasLoanLedger(loans), [loans]);
+  const loanLedger = useMemo(() => computeWaqasLoanLedger(visibleLoans), [visibleLoans]);
 
   const loanStats = useMemo(
     () => ({
       totalLent: loanLedger.totalLent,
       totalRepaid: loanLedger.totalRepaid,
       outstandingBalance: loanLedger.outstandingBalance,
-      count: loans.length,
+      count: visibleLoans.length,
     }),
-    [loanLedger, loans.length]
+    [loanLedger, visibleLoans.length]
   );
 
-  const accountLedger = useMemo(
-    () => computeAccountSummaries(accounts, entries, loans),
-    [accounts, entries, loans]
+  const accountLedger = useMemo(() => {
+    if (isReadOnlyViewer && !viewerPermissions.canViewAccounts) {
+      return computeAccountSummaries([], visibleEntries, visibleLoans, flowTimeRange);
+    }
+    return computeAccountSummaries(accounts, visibleEntries, visibleLoans, flowTimeRange);
+  }, [
+    isReadOnlyViewer,
+    viewerPermissions.canViewAccounts,
+    accounts,
+    visibleEntries,
+    visibleLoans,
+    flowTimeRange,
+  ]);
+
+  const visibleAccountSummaries = useMemo(
+    () => (isReadOnlyViewer && !viewerPermissions.canViewAccounts ? [] : accountLedger.items),
+    [isReadOnlyViewer, viewerPermissions.canViewAccounts, accountLedger.items]
   );
 
   const accountNames = useMemo(
@@ -1419,7 +1622,7 @@ export default function App() {
 
   const currency = DEFAULT_CURRENCY;
   const ledgerTitle = profile?.ledgerTitle || 'Personal Ledger';
-  const currentMonthConfig = monthlyConfigs[selectedMonth] || null;
+  const currentMonthConfig = visibleMonthlyConfigs[selectedMonth] || null;
   const showBackgroundAuthSync = Boolean(cachedUser && !user && isOnline);
 
   const handleOpenNewEntry = (defaultMethod?: string) => {
@@ -1982,9 +2185,9 @@ export default function App() {
 
   const handleExportExcel = async () => {
     await exportMonthlyExcel({
-      entries,
-      loans,
-      accounts: accountLedger.items,
+      entries: visibleEntries,
+      loans: visibleLoans,
+      accounts: visibleAccountSummaries,
       monthlyConfig: currentMonthConfig,
       expenseCategoryNames,
       incomeCategoryNames,
@@ -2429,9 +2632,13 @@ export default function App() {
     <div className="flex items-center justify-between gap-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 px-3 py-2">
       <button
         type="button"
-        onClick={() => setSelectedMonth(shiftMonthKey(selectedMonth, -1))}
+        onClick={() => handleSelectMonthSafe(shiftMonthKey(selectedMonth, -1))}
+        disabled={
+          isReadOnlyViewer &&
+          !isMonthAllowedForViewer(shiftMonthKey(selectedMonth, -1), viewerPermissions)
+        }
         aria-label="Previous month"
-        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
+        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0 disabled:opacity-30 disabled:cursor-not-allowed"
       >
         <ChevronLeft className="w-5 h-5" />
       </button>
@@ -2440,32 +2647,37 @@ export default function App() {
         <select
           aria-label="Select month"
           value={selectedMonth}
-          onChange={(e) => setSelectedMonth(e.target.value)}
+          onChange={(e) => handleSelectMonthSafe(e.target.value)}
           className="font-display text-sm sm:text-base font-bold text-slate-900 dark:text-white bg-transparent border-0 focus:outline-none focus:ring-2 focus:ring-teal-600 rounded-lg px-2 py-1 cursor-pointer truncate"
         >
-          {availableMonths.map((m) => (
+          {visibleAvailableMonths.map((m) => (
             <option key={m} value={m} className="dark:bg-slate-900 dark:text-white">
               {formatMonthLabel(m)}
             </option>
           ))}
         </select>
 
-        {selectedMonth !== currentMonthKey && (
-          <button
-            type="button"
-            onClick={() => setSelectedMonth(currentMonthKey)}
-            className="hidden sm:inline-flex min-h-[30px] items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            This Month
-          </button>
-        )}
+        {selectedMonth !== currentMonthKey &&
+          (!isReadOnlyViewer || isMonthAllowedForViewer(currentMonthKey, viewerPermissions)) && (
+            <button
+              type="button"
+              onClick={() => handleSelectMonthSafe(currentMonthKey)}
+              className="hidden sm:inline-flex min-h-[30px] items-center rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-1 text-xs font-semibold text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              This Month
+            </button>
+          )}
       </div>
 
       <button
         type="button"
-        onClick={() => setSelectedMonth(shiftMonthKey(selectedMonth, 1))}
+        onClick={() => handleSelectMonthSafe(shiftMonthKey(selectedMonth, 1))}
+        disabled={
+          isReadOnlyViewer &&
+          !isMonthAllowedForViewer(shiftMonthKey(selectedMonth, 1), viewerPermissions)
+        }
         aria-label="Next month"
-        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0"
+        className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer shrink-0 disabled:opacity-30 disabled:cursor-not-allowed"
       >
         <ChevronRight className="w-5 h-5" />
       </button>
@@ -2492,7 +2704,9 @@ export default function App() {
           {/* Zone 1: Brand wordmark */}
           <button
             type="button"
-            onClick={() => setActiveTab('summary')}
+            onClick={() =>
+              setActiveTab(isReadOnlyViewer ? viewerAllowedTabs[0] || 'settings' : 'summary')
+            }
             className="flex items-center gap-2 sm:gap-2.5 min-w-0 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ExpTrackerLogo className="w-8 h-8 shrink-0" />
@@ -2519,7 +2733,7 @@ export default function App() {
                 { id: 'settings', label: 'Settings' },
               ] as const
             )
-              .filter((item) => !isReadOnlyViewer || item.id !== 'backup')
+              .filter((item) => !isReadOnlyViewer || viewerAllowedTabs.includes(item.id))
               .map((item) => (
                 <button
                   key={item.id}
@@ -2833,12 +3047,12 @@ export default function App() {
           </div>
         ) : (
           <>
-            {activeTab === 'summary' && (
+            {activeTab === 'summary' && (!isReadOnlyViewer || viewerPermissions.canViewSummary) && (
               <div className="space-y-5">
                 <MonthlySummaryView
                   selectedMonth={selectedMonth}
-                  onSelectMonth={setSelectedMonth}
-                  availableMonths={availableMonths}
+                  onSelectMonth={handleSelectMonthSafe}
+                  availableMonths={visibleAvailableMonths}
                   monthEntries={monthEntries}
                   monthlyConfig={currentMonthConfig}
                   previousMonthConfig={previousMonthConfig}
@@ -2847,32 +3061,77 @@ export default function App() {
                   currency={currency}
                   readOnly={isReadOnlyViewer}
                   viewerMode={isReadOnlyViewer}
-                  showLoanSummary
+                  showLoanSummary={!isReadOnlyViewer || viewerPermissions.canViewWaqasLoan}
                   upcomingDuesNode={
-                    !dueBannerDismissed && upcomingDues.length > 0 ? (
+                    !dueBannerDismissed && visibleUpcomingDues.length > 0 ? (
                       <UpcomingDuesCard
-                        dues={upcomingDues}
+                        dues={visibleUpcomingDues}
                         readOnly={isReadOnlyViewer}
                         onDismiss={() => setDueBannerDismissed(true)}
                         onMarkFeePaid={handleMarkFeePaid}
-                        onOpenUniversityFee={() => setActiveTab('unifee')}
-                        onOpenRecurring={() => setActiveTab('recurring')}
+                        onOpenUniversityFee={
+                          !isReadOnlyViewer || viewerPermissions.canViewUniFee
+                            ? () => setActiveTab('unifee')
+                            : undefined
+                        }
+                        onOpenRecurring={
+                          !isReadOnlyViewer || viewerPermissions.canViewRecurring
+                            ? () => setActiveTab('recurring')
+                            : undefined
+                        }
                       />
                     ) : null
                   }
-                  loanStats={loanStats}
-                  accountSummaries={accountLedger.items}
-                  totalAccountsBalance={accountLedger.totalBalance}
-                  onSelectAccount={handleSelectAccountAndOpen}
-                  onSelectCategory={handleSelectCategoryAndOpen}
+                  loanStats={
+                    !isReadOnlyViewer || viewerPermissions.canViewWaqasLoan ? loanStats : undefined
+                  }
+                  accountSummaries={
+                    !isReadOnlyViewer || viewerPermissions.canViewAccounts
+                      ? visibleAccountSummaries
+                      : undefined
+                  }
+                  totalAccountsBalance={
+                    !isReadOnlyViewer || viewerPermissions.canViewAccounts
+                      ? accountLedger.totalBalance
+                      : undefined
+                  }
+                  allEntries={visibleEntries}
+                  periodInflow={
+                    !isReadOnlyViewer || viewerPermissions.canViewAccounts
+                      ? accountLedger.totalInflow
+                      : undefined
+                  }
+                  periodOutflow={
+                    !isReadOnlyViewer || viewerPermissions.canViewAccounts
+                      ? accountLedger.totalOutflow
+                      : undefined
+                  }
+                  onSelectAccount={
+                    !isReadOnlyViewer || viewerPermissions.canViewAccounts
+                      ? handleSelectAccountAndOpen
+                      : undefined
+                  }
+                  onSelectCategory={
+                    !isReadOnlyViewer || viewerPermissions.canViewTransactions
+                      ? handleSelectCategoryAndOpen
+                      : undefined
+                  }
                   onAddEntry={isReadOnlyViewer ? undefined : () => setQuickLogOpen(true)}
-                  onOpenAccountsTab={() => {
-                    setSelectedAccountName(null);
-                    setActiveTab('accounts');
-                  }}
+                  onOpenAccountsTab={
+                    !isReadOnlyViewer || viewerPermissions.canViewAccounts
+                      ? () => {
+                          setSelectedAccountName(null);
+                          setActiveTab('accounts');
+                        }
+                      : undefined
+                  }
                   onOpenBreakdownTab={() => setActiveTab('breakdown')}
                   onSaveMonthlyConfig={isReadOnlyViewer ? undefined : handleSaveMonthlyConfig}
-                  onOpenLoanTab={() => setActiveTab('loan')}
+                  onOpenLoanTab={
+                    !isReadOnlyViewer || viewerPermissions.canViewWaqasLoan
+                      ? () => setActiveTab('loan')
+                      : undefined
+                  }
                   budgetAlertsEnabled={budgetAlertsEnabled}
                 />
 
@@ -2890,29 +3149,35 @@ export default function App() {
                     </p>
                   </div>
                   <div className="w-full sm:w-auto min-w-0 grid grid-cols-1 min-[360px]:grid-cols-2 sm:flex sm:flex-wrap items-stretch sm:items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('unifee')}
-                      className="min-h-[42px] sm:min-h-[38px] w-full sm:w-auto min-w-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
-                    >
-                      <GraduationCap className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
-                      <span className="truncate">Uni Fee Ledger</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('transactions')}
-                      className="min-h-[42px] sm:min-h-[38px] w-full sm:w-auto min-w-0 inline-flex items-center justify-center px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
-                    >
-                      <span className="truncate">View Transactions</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('recurring')}
-                      className="min-h-[42px] sm:min-h-[38px] w-full sm:w-auto min-w-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
-                    >
-                      <Repeat className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
-                      <span className="truncate">Recurring &amp; Forecast</span>
-                    </button>
+                    {(!isReadOnlyViewer || viewerPermissions.canViewUniFee) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('unifee')}
+                        className="min-h-[42px] sm:min-h-[38px] w-full sm:w-auto min-w-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+                      >
+                        <GraduationCap className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        <span className="truncate">Uni Fee Ledger</span>
+                      </button>
+                    )}
+                    {(!isReadOnlyViewer || viewerPermissions.canViewTransactions) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('transactions')}
+                        className="min-h-[42px] sm:min-h-[38px] w-full sm:w-auto min-w-0 inline-flex items-center justify-center px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+                      >
+                        <span className="truncate">View Transactions</span>
+                      </button>
+                    )}
+                    {(!isReadOnlyViewer || viewerPermissions.canViewRecurring) && (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('recurring')}
+                        className="min-h-[42px] sm:min-h-[38px] w-full sm:w-auto min-w-0 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+                      >
+                        <Repeat className="w-3.5 h-3.5 text-teal-700 dark:text-teal-400 shrink-0" />
+                        <span className="truncate">Recurring &amp; Forecast</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setActiveTab('settings')}
@@ -2928,7 +3193,7 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'transactions' && (
+            {activeTab === 'transactions' && (!isReadOnlyViewer || viewerPermissions.canViewTransactions) && (
               <div className="space-y-5">
                 {monthSwitcherBar}
                 <TransactionList
@@ -2949,11 +3214,11 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'recurring' && (
+            {activeTab === 'recurring' && (!isReadOnlyViewer || viewerPermissions.canViewRecurring) && (
               <RecurringView
-                rules={recurringRules}
-                entries={entries}
-                monthlyConfigs={monthlyConfigs}
+                rules={visibleRecurringRules}
+                entries={visibleEntries}
+                monthlyConfigs={visibleMonthlyConfigs}
                 selectedMonth={selectedMonth}
                 currency={currency}
                 readOnly={isReadOnlyViewer}
@@ -2963,26 +3228,30 @@ export default function App() {
                 onDelete={handleDeleteRecurringRule}
                 onSyncNow={handleSyncRecurringNow}
                 onOpenMonthSummary={(mKey) => {
-                  setSelectedMonth(mKey);
-                  setActiveTab('summary');
+                  handleSelectMonthSafe(mKey);
+                  if (!isReadOnlyViewer || viewerPermissions.canViewSummary) {
+                    setActiveTab('summary');
+                  }
                 }}
                 onOpenMonthTransactions={(mKey) => {
-                  setSelectedMonth(mKey);
-                  setActiveTab('transactions');
+                  handleSelectMonthSafe(mKey);
+                  if (!isReadOnlyViewer || viewerPermissions.canViewTransactions) {
+                    setActiveTab('transactions');
+                  }
                 }}
               />
             )}
 
-            {activeTab === 'accounts' && (
+            {activeTab === 'accounts' && (!isReadOnlyViewer || viewerPermissions.canViewAccounts) && (
               <AccountsView
                 accounts={accounts}
-                accountSummaries={accountLedger.items}
+                accountSummaries={visibleAccountSummaries}
                 totalBalance={accountLedger.totalBalance}
                 totalOpeningBalance={accountLedger.totalOpeningBalance}
                 totalInflow={accountLedger.totalInflow}
                 totalOutflow={accountLedger.totalOutflow}
-                entries={entries}
-                loans={loans}
+                entries={visibleEntries}
+                loans={visibleLoans}
                 selectedMonth={selectedMonth}
                 currency={currency}
                 selectedAccountName={selectedAccountName}
@@ -2999,9 +3268,9 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'unifee' && (
+            {activeTab === 'unifee' && (!isReadOnlyViewer || viewerPermissions.canViewUniFee) && (
               <UniversityFeeView
-                fees={universityFees}
+                fees={visibleUniversityFees}
                 settings={universityFeeSettings}
                 attachments={attachments}
                 ledgerTitle={ledgerTitle}
@@ -3017,9 +3286,9 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'loan' && (
+            {activeTab === 'loan' && (!isReadOnlyViewer || viewerPermissions.canViewWaqasLoan) && (
               <WaqasLoanView
-                loans={loans}
+                loans={visibleLoans}
                 currency={currency}
                 readOnly={isReadOnlyViewer}
                 onAddNew={handleOpenNewLoan}
@@ -3029,24 +3298,40 @@ export default function App() {
               />
             )}
 
-            {activeTab === 'breakdown' && (
+            {activeTab === 'breakdown' && (!isReadOnlyViewer || viewerPermissions.canViewSummary) && (
               <div className="space-y-5">
                 {monthSwitcherBar}
                 <AnalyticsView
-                  allEntries={entries}
+                  allEntries={visibleEntries}
                   monthEntries={monthEntries}
                   selectedMonth={selectedMonth}
                   monthlyConfig={currentMonthConfig}
                   currency={currency}
                   readOnly={isReadOnlyViewer}
                   viewerMode={isReadOnlyViewer}
-                  recurringRules={recurringRules}
-                  universityFees={universityFees}
-                  totalWalletBalance={accountLedger.totalBalance}
-                  onSelectMonth={setSelectedMonth}
-                  onSelectCategory={handleSelectCategoryAndOpen}
-                  onOpenUniversityFee={() => setActiveTab('unifee')}
-                  onOpenRecurring={() => setActiveTab('recurring')}
+                  recurringRules={visibleRecurringRules}
+                  universityFees={visibleUniversityFees}
+                  totalWalletBalance={
+                    !isReadOnlyViewer || viewerPermissions.canViewAccounts
+                      ? accountLedger.totalBalance
+                      : null
+                  }
+                  onSelectMonth={handleSelectMonthSafe}
+                  onSelectCategory={
+                    !isReadOnlyViewer || viewerPermissions.canViewTransactions
+                      ? handleSelectCategoryAndOpen
+                      : undefined
+                  }
+                  onOpenUniversityFee={
+                    !isReadOnlyViewer || viewerPermissions.canViewUniFee
+                      ? () => setActiveTab('unifee')
+                      : undefined
+                  }
+                  onOpenRecurring={
+                    !isReadOnlyViewer || viewerPermissions.canViewRecurring
+                      ? () => setActiveTab('recurring')
+                      : undefined
+                  }
                   budgetAlertsEnabled={budgetAlertsEnabled}
                 />
               </div>
@@ -3057,6 +3342,7 @@ export default function App() {
                 <ShareAndBackupView
                   profile={profile}
                   authorizedViewers={authorizedViewers}
+                  availableMonths={availableMonths}
                   onToggleShare={handleToggleShare}
                   onRotateShare={handleRotateShare}
                   onOpenSharePreview={(token) => setPreviewToken(token)}
@@ -3073,6 +3359,10 @@ export default function App() {
                     if (!user) throw new Error('Please sign in first.');
                     await toggleViewerAccess(user.uid, viewerEmail, active);
                   }}
+                  onUpdateViewerPermissions={async (viewerEmail, permissions) => {
+                    if (!user) throw new Error('Please sign in first.');
+                    await updateViewerPermissions(user.uid, viewerEmail, permissions);
+                  }}
                   onRevokeViewerAccess={async (viewerEmail) => {
                     if (!user) throw new Error('Please sign in first.');
                     await revokeViewerAccess(user.uid, viewerEmail);
@@ -3087,10 +3377,10 @@ export default function App() {
                   profile={profile}
                   categories={categories}
                   accounts={accounts}
-                  accountSummaries={accountLedger.items}
-                  allEntries={entries}
-                  loans={loans}
-                  recurringRulesCount={recurringRules.length}
+                  accountSummaries={visibleAccountSummaries}
+                  allEntries={visibleEntries}
+                  loans={visibleLoans}
+                  recurringRulesCount={visibleRecurringRules.length}
                   selectedMonth={selectedMonth}
                   monthEntriesCount={monthEntries.length}
                   currency={currency}
@@ -3150,75 +3440,52 @@ export default function App() {
         </button>
       )}
 
-      {/* Mobile Fixed Bottom Navigation Bar (5 destinations + safe-area) */}
+      {/* Mobile Fixed Bottom Navigation Bar (dynamic permitted destinations + safe-area) */}
       <nav
         aria-label="Mobile bottom navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[4rem] pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid grid-cols-5 items-center"
+        className={`lg:hidden fixed bottom-0 left-0 right-0 z-40 min-h-[4rem] pb-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 grid items-center ${
+          (['grid-cols-1', 'grid-cols-2', 'grid-cols-3', 'grid-cols-4', 'grid-cols-5'][
+            [
+              { id: 'summary' as const },
+              { id: 'transactions' as const },
+              { id: 'accounts' as const },
+              { id: 'unifee' as const },
+            ].filter((t) => !isReadOnlyViewer || viewerAllowedTabs.includes(t.id)).length
+          ] || 'grid-cols-5')
+        }`}
       >
-        <button
-          type="button"
-          onClick={() => {
-            setMoreDrawerOpen(false);
-            setActiveTab('summary');
-          }}
-          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-            activeTab === 'summary' && !moreDrawerOpen
-              ? 'text-teal-700 dark:text-teal-400'
-              : 'text-slate-500 dark:text-slate-400'
-          }`}
-        >
-          <Home className="w-5 h-5" />
-          <span className="text-[10px] font-semibold">Summary</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setMoreDrawerOpen(false);
-            setActiveTab('transactions');
-          }}
-          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-            activeTab === 'transactions' && !moreDrawerOpen
-              ? 'text-teal-700 dark:text-teal-400'
-              : 'text-slate-500 dark:text-slate-400'
-          }`}
-        >
-          <Receipt className="w-5 h-5" />
-          <span className="text-[10px] font-semibold">Entries</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setMoreDrawerOpen(false);
-            setSelectedAccountName(null);
-            setActiveTab('accounts');
-          }}
-          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-            activeTab === 'accounts' && !moreDrawerOpen
-              ? 'text-teal-700 dark:text-teal-400'
-              : 'text-slate-500 dark:text-slate-400'
-          }`}
-        >
-          <Landmark className="w-5 h-5" />
-          <span className="text-[10px] font-semibold">Accounts</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setMoreDrawerOpen(false);
-            setActiveTab('unifee');
-          }}
-          className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
-            activeTab === 'unifee' && !moreDrawerOpen
-              ? 'text-teal-700 dark:text-teal-400'
-              : 'text-slate-500 dark:text-slate-400'
-          }`}
-        >
-          <GraduationCap className="w-5 h-5" />
-          <span className="text-[10px] font-semibold">Uni Fee</span>
-        </button>
+        {(
+          [
+            { id: 'summary' as const, label: 'Summary', icon: Home },
+            { id: 'transactions' as const, label: 'Entries', icon: Receipt },
+            { id: 'accounts' as const, label: 'Accounts', icon: Landmark },
+            { id: 'unifee' as const, label: 'Uni Fee', icon: GraduationCap },
+          ] as const
+        )
+          .filter((item) => !isReadOnlyViewer || viewerAllowedTabs.includes(item.id))
+          .map((item) => {
+            const Icon = item.icon;
+            const isSelected = activeTab === item.id && !moreDrawerOpen;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setMoreDrawerOpen(false);
+                  if (item.id === 'accounts') setSelectedAccountName(null);
+                  setActiveTab(item.id);
+                }}
+                className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                  isSelected
+                    ? 'text-teal-700 dark:text-teal-400'
+                    : 'text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span className="text-[10px] font-semibold">{item.label}</span>
+              </button>
+            );
+          })}
 
         <button
           type="button"
@@ -3267,7 +3534,7 @@ export default function App() {
                   { id: 'settings', label: 'Settings', icon: Settings },
                 ] as const
               )
-                .filter((item) => !isReadOnlyViewer || item.id !== 'backup')
+                .filter((item) => !isReadOnlyViewer || viewerAllowedTabs.includes(item.id))
                 .map((item) => {
                   const Icon = item.icon;
                   const isSelected = activeTab === item.id;

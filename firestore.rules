@@ -494,12 +494,41 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidViewerPermissions(p) {
+      return p is map
+        && p.keys().hasAll([
+          'canViewSummary', 'canViewTransactions', 'canViewAccounts',
+          'canViewWaqasLoan', 'canViewUniFee', 'canViewRecurring',
+          'sharedOnly', 'monthScope', 'allowedMonths'
+        ])
+        && p.keys().hasOnly([
+          'canViewSummary', 'canViewTransactions', 'canViewAccounts',
+          'canViewWaqasLoan', 'canViewUniFee', 'canViewRecurring',
+          'sharedOnly', 'monthScope', 'allowedMonths'
+        ])
+        && p.canViewSummary is bool
+        && p.canViewTransactions is bool
+        && p.canViewAccounts is bool
+        && p.canViewWaqasLoan is bool
+        && p.canViewUniFee is bool
+        && p.canViewRecurring is bool
+        && p.sharedOnly is bool
+        && p.monthScope is string
+        && p.monthScope in ['all', 'current_month', 'last_3_months', 'specific_months']
+        && p.allowedMonths is list
+        && p.allowedMonths.size() <= 36
+        && (
+          p.allowedMonths.size() == 0
+          || isValidMonthKey(p.allowedMonths[0])
+        );
+    }
+
     function isValidViewerAccess(data, viewerEmail) {
       return data.keys().hasAll([
           'ownerUid', 'ownerEmail', 'viewerEmail', 'label', 'role', 'active', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'ownerUid', 'ownerEmail', 'viewerEmail', 'label', 'role', 'active', 'createdAt', 'updatedAt'
+          'ownerUid', 'ownerEmail', 'viewerEmail', 'label', 'role', 'active', 'permissions', 'createdAt', 'updatedAt'
         ])
         && data.ownerUid is string
         && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128
@@ -515,6 +544,7 @@ service cloud.firestore {
         && data.role is string
         && data.role == 'viewer'
         && data.active is bool
+        && (!('permissions' in data) || isValidViewerPermissions(data.permissions))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1067,7 +1097,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'ownerEmail', 'label', 'active', 'updatedAt'
+          'ownerEmail', 'label', 'active', 'permissions', 'updatedAt'
         ]);
 
       allow delete: if isVerified()

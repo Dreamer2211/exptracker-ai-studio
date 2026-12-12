@@ -4,6 +4,7 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 import {
   DEFAULT_QUICK_LOG_TEMPLATES,
   type AppThemeMode,
+  type FlowTimeRange,
   type QuickLogTemplate,
 } from '../types';
 import { formatPKR } from '../utils/formatters';
@@ -12,6 +13,7 @@ const THEME_STORAGE_KEY = 'exptracker_theme';
 const MASK_BALANCES_KEY = 'exptracker_mask_balances';
 const QUICK_TEMPLATES_KEY = 'exptracker_quick_log_templates_v1';
 const TOUR_COMPLETED_KEY = 'exptracker_tour_completed';
+const FLOW_TIME_RANGE_KEY = 'exptracker_flow_time_range_v1';
 
 interface AppPreferencesContextValue {
   theme: AppThemeMode;
@@ -26,6 +28,8 @@ interface AppPreferencesContextValue {
   resetQuickLogTemplates: () => void;
   tourCompleted: boolean;
   markTourCompleted: (completed?: boolean) => void;
+  flowTimeRange: FlowTimeRange;
+  setFlowTimeRange: (next: FlowTimeRange) => void;
 }
 
 const AppPreferencesContext = createContext<AppPreferencesContextValue | null>(null);
@@ -67,6 +71,22 @@ export async function syncNativeStatusBarTheme(theme: AppThemeMode): Promise<voi
   }
 }
 
+function readInitialFlowTimeRange(): FlowTimeRange {
+  if (typeof localStorage === 'undefined') return 'all_time';
+  const stored = localStorage.getItem(FLOW_TIME_RANGE_KEY);
+  if (
+    stored === 'this_week' ||
+    stored === 'this_month' ||
+    stored === '3_months' ||
+    stored === '6_months' ||
+    stored === '1_year' ||
+    stored === 'all_time'
+  ) {
+    return stored;
+  }
+  return 'all_time';
+}
+
 export function AppPreferencesProvider({ children }: { children: React.ReactNode }) {
   const [theme, setThemeState] = useState<AppThemeMode>(readInitialTheme);
   const [maskBalances, setMaskBalancesState] = useState<boolean>(readInitialMask);
@@ -75,6 +95,7 @@ export function AppPreferencesProvider({ children }: { children: React.ReactNode
     if (typeof localStorage === 'undefined') return false;
     return localStorage.getItem(TOUR_COMPLETED_KEY) === 'true';
   });
+  const [flowTimeRange, setFlowTimeRangeState] = useState<FlowTimeRange>(readInitialFlowTimeRange);
 
   useEffect(() => {
     const isDark = theme === 'dark';
@@ -142,6 +163,13 @@ export function AppPreferencesProvider({ children }: { children: React.ReactNode
     }
   }, []);
 
+  const setFlowTimeRange = useCallback((next: FlowTimeRange) => {
+    setFlowTimeRangeState(next);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(FLOW_TIME_RANGE_KEY, next);
+    }
+  }, []);
+
   return (
     <AppPreferencesContext.Provider
       value={{
@@ -157,6 +185,8 @@ export function AppPreferencesProvider({ children }: { children: React.ReactNode
         resetQuickLogTemplates,
         tourCompleted,
         markTourCompleted,
+        flowTimeRange,
+        setFlowTimeRange,
       }}
     >
       {children}

@@ -9,8 +9,10 @@ import type {
   UserCategory,
   UserProfile,
   UserRole,
+  ViewerPermissions,
   WaqasLoanEntry,
 } from '../types';
+import { normalizeViewerPermissions } from '../types';
 import { assertCanWrite } from './writeGuard';
 import {
   buildLinkedUniversityInstallmentPayloads,
@@ -63,6 +65,7 @@ export interface OfflineAuthHint {
   activeLedgerUid?: string;
   ownerEmail?: string;
   viewerLabel?: string;
+  viewerPermissions?: ViewerPermissions;
 }
 
 export interface CachedUserSnapshot {
@@ -75,6 +78,7 @@ export interface CachedUserSnapshot {
   activeLedgerUid?: string;
   ownerEmail?: string;
   viewerLabel?: string;
+  viewerPermissions?: ViewerPermissions;
 }
 
 export interface CachedMonthSummary {
@@ -395,6 +399,7 @@ export function saveCachedUserSnapshot(snapshot: CachedUserSnapshot): void {
         activeLedgerUid: snapshot.activeLedgerUid,
         ownerEmail: snapshot.ownerEmail,
         viewerLabel: snapshot.viewerLabel,
+        viewerPermissions: snapshot.viewerPermissions,
       })
     );
   } catch {
@@ -427,6 +432,9 @@ export function getCachedUserSnapshot(): CachedUserSnapshot | null {
           : parsed.uid,
       ownerEmail: typeof parsed.ownerEmail === 'string' ? parsed.ownerEmail : undefined,
       viewerLabel: typeof parsed.viewerLabel === 'string' ? parsed.viewerLabel : undefined,
+      viewerPermissions: parsed.viewerPermissions
+        ? normalizeViewerPermissions(parsed.viewerPermissions)
+        : undefined,
     };
   } catch {
     return null;
@@ -454,6 +462,7 @@ export function saveOfflineAuthHint(hint: OfflineAuthHint): void {
     activeLedgerUid: hint.activeLedgerUid,
     ownerEmail: hint.ownerEmail,
     viewerLabel: hint.viewerLabel,
+    viewerPermissions: hint.viewerPermissions,
   });
 }
 
@@ -470,6 +479,7 @@ export function getOfflineAuthHint(): OfflineAuthHint | null {
     activeLedgerUid: cached.activeLedgerUid,
     ownerEmail: cached.ownerEmail,
     viewerLabel: cached.viewerLabel,
+    viewerPermissions: cached.viewerPermissions,
   };
 }
 

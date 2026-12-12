@@ -25,7 +25,13 @@ import {
   type WaqasLoanEntry,
 } from '../types';
 import { getAccountBrandTheme } from '../utils/accountBrandTheme';
-import { formatCurrency, formatDateHeading, formatMonthLabel, formatPKR } from '../utils/formatters';
+import {
+  FLOW_TIME_RANGE_OPTIONS,
+  formatCurrency,
+  formatDateHeading,
+  formatMonthLabel,
+  formatPKR,
+} from '../utils/formatters';
 import { AccountBrandLogo } from './AccountBrandLogo';
 
 interface AccountsViewProps {
@@ -98,9 +104,32 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   onDeleteEntry,
   onEditLoan,
 }) => {
-  const { maskBalances, theme } = useAppPreferences();
+  const { maskBalances, theme, flowTimeRange, setFlowTimeRange } = useAppPreferences();
   const isDark = theme === 'dark';
   const fmt = (amount: number) => (maskBalances ? 'Rs. •••••' : formatCurrency(amount, currency));
+
+  const sortedAccounts = useMemo(() => {
+    return [...accountSummaries].sort((a, b) => {
+      const aCash = a.name.trim().toLowerCase() === 'cash';
+      const bCash = b.name.trim().toLowerCase() === 'cash';
+      if (aCash && !bCash) return -1;
+      if (!aCash && bCash) return 1;
+      return 0;
+    });
+  }, [accountSummaries]);
+
+  const heroTotalBalance = useMemo(() => {
+    if (sortedAccounts.length === 0) return totalBalance;
+    return Math.round(sortedAccounts.reduce((sum, acc) => sum + acc.currentBalance, 0) * 100) / 100;
+  }, [sortedAccounts, totalBalance]);
+
+  const heroOpeningBalance = useMemo(() => {
+    if (sortedAccounts.length === 0) return totalOpeningBalance;
+    return Math.round(sortedAccounts.reduce((sum, acc) => sum + acc.openingBalance, 0) * 100) / 100;
+  }, [sortedAccounts, totalOpeningBalance]);
+
+  const activeRangeLabel =
+    FLOW_TIME_RANGE_OPTIONS.find((opt) => opt.id === flowTimeRange)?.label || 'All Time';
 
   // Add / Edit Account Form State
   const [formOpen, setFormOpen] = useState(false);
@@ -551,13 +580,15 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
   if (activeAccount) {
     const activeBrand = getAccountBrandTheme(activeAccount.name, activeAccount.accountType);
     const accountInflow =
+      activeAccount.periodInflow ??
       activeAccount.totalIncome +
-      (activeAccount.totalTransferIn || 0) +
-      activeAccount.totalLoanInflow;
+        (activeAccount.totalTransferIn || 0) +
+        activeAccount.totalLoanInflow;
     const accountOutflow =
+      activeAccount.periodOutflow ??
       activeAccount.totalExpense +
-      (activeAccount.totalTransferOut || 0) +
-      activeAccount.totalLoanOutflow;
+        (activeAccount.totalTransferOut || 0) +
+        activeAccount.totalLoanOutflow;
     const totalEntriesOnAccount = activeAccount.transactionCount + activeAccount.loanCount;
 
     return (
@@ -640,30 +671,34 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             </div>
           </div>
 
-          <div className="mt-5 grid grid-cols-1 min-[380px]:grid-cols-3 gap-2.5 sm:gap-3">
-            <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
-              <span className="text-xs font-medium text-slate-300 block truncate">Opening Balance</span>
-              <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+          <div className="mt-5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+            <div className="rounded-2xl bg-white/10 px-3.5 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:block min-w-0">
+              <span className="text-xs font-medium text-slate-300">Opening Balance</span>
+              <p className="font-mono text-sm sm:text-base font-bold tabular-nums text-white sm:mt-1 whitespace-nowrap">
                 {maskBalances
                   ? 'Rs. •••••'
                   : `${activeAccount.openingBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(activeAccount.openingBalance), currency)}`}
               </p>
             </div>
-            <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
-              <div className="flex items-center gap-1 text-xs font-medium text-emerald-300 min-w-0">
+            <div className="rounded-2xl bg-white/10 px-3.5 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:block min-w-0">
+              <div className="flex items-center gap-1 text-xs font-medium text-emerald-300">
                 <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Total Inflow</span>
+                <span>
+                  {flowTimeRange === 'all_time' ? 'Total Inflow' : `Inflow (${activeRangeLabel})`}
+                </span>
               </div>
-              <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+              <p className="font-mono text-sm sm:text-base font-bold tabular-nums text-white sm:mt-1 whitespace-nowrap">
                 {fmt(accountInflow)}
               </p>
             </div>
-            <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
-              <div className="flex items-center gap-1 text-xs font-medium text-rose-300 min-w-0">
+            <div className="rounded-2xl bg-white/10 px-3.5 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:block min-w-0">
+              <div className="flex items-center gap-1 text-xs font-medium text-rose-300">
                 <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-                <span className="truncate">Total Outflow</span>
+                <span>
+                  {flowTimeRange === 'all_time' ? 'Total Outflow' : `Outflow (${activeRangeLabel})`}
+                </span>
               </div>
-              <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+              <p className="font-mono text-sm sm:text-base font-bold tabular-nums text-white sm:mt-1 whitespace-nowrap">
                 {fmt(accountOutflow)}
               </p>
             </div>
@@ -890,7 +925,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             <p className="font-display text-2xl min-[380px]:text-3xl sm:text-4xl font-extrabold tracking-tight tabular-nums mt-1.5 break-words">
               {maskBalances
                 ? 'Rs. •••••'
-                : `${totalBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(totalBalance), currency)}`}
+                : `${heroTotalBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(heroTotalBalance), currency)}`}
             </p>
             <p className="text-xs text-slate-300 mt-1">
               {readOnly
@@ -911,30 +946,65 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
           )}
         </div>
 
-        <div className="mt-5 grid grid-cols-1 min-[380px]:grid-cols-3 gap-2.5 sm:gap-3">
-          <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
-            <span className="text-xs font-medium text-slate-300 block truncate">Opening Balances</span>
-            <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+        {/* Time-Range Selector for Total Inflow & Total Outflow */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-teal-200/80">
+            Inflow &amp; Outflow Period
+          </span>
+          <div
+            role="group"
+            aria-label="Inflow and outflow time range"
+            className="flex flex-wrap items-center gap-1 rounded-xl bg-white/10 p-1"
+          >
+            {FLOW_TIME_RANGE_OPTIONS.map((opt) => {
+              const selected = flowTimeRange === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setFlowTimeRange(opt.id)}
+                  className={`min-h-[28px] px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    selected
+                      ? 'bg-white text-slate-900 shadow-sm'
+                      : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="rounded-2xl bg-white/10 px-3.5 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:block min-w-0">
+            <span className="text-xs font-medium text-slate-300">Opening Balances</span>
+            <p className="font-mono text-sm sm:text-base font-bold tabular-nums text-white sm:mt-1 whitespace-nowrap">
               {maskBalances
                 ? 'Rs. •••••'
-                : `${totalOpeningBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(totalOpeningBalance), currency)}`}
+                : `${heroOpeningBalance < 0 ? '-' : ''}${formatCurrency(Math.abs(heroOpeningBalance), currency)}`}
             </p>
           </div>
-          <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
-            <div className="flex items-center gap-1 text-xs font-medium text-emerald-300 min-w-0">
+          <div className="rounded-2xl bg-white/10 px-3.5 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:block min-w-0">
+            <div className="flex items-center gap-1 text-xs font-medium text-emerald-300">
               <ArrowDownLeft className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Total Inflow</span>
+              <span>
+                {flowTimeRange === 'all_time' ? 'Total Inflow' : `Total Inflow · ${activeRangeLabel}`}
+              </span>
             </div>
-            <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+            <p className="font-mono text-sm sm:text-base font-bold tabular-nums text-white sm:mt-1 whitespace-nowrap">
               {fmt(totalInflow)}
             </p>
           </div>
-          <div className="rounded-2xl bg-white/10 px-3.5 py-3 min-w-0">
-            <div className="flex items-center gap-1 text-xs font-medium text-rose-300 min-w-0">
+          <div className="rounded-2xl bg-white/10 px-3.5 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:block min-w-0">
+            <div className="flex items-center gap-1 text-xs font-medium text-rose-300">
               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">Total Outflow</span>
+              <span>
+                {flowTimeRange === 'all_time' ? 'Total Outflow' : `Total Outflow · ${activeRangeLabel}`}
+              </span>
             </div>
-            <p className="font-mono text-sm sm:text-lg font-bold tabular-nums text-white mt-1 truncate">
+            <p className="font-mono text-sm sm:text-base font-bold tabular-nums text-white sm:mt-1 whitespace-nowrap">
               {fmt(totalOutflow)}
             </p>
           </div>
@@ -952,9 +1022,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
 
       {/* Clickable Account Cards Grid */}
       <section aria-label="Accounts list" className="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
-        {accountSummaries.map((acc) => {
-          const accInflow = acc.totalIncome + (acc.totalTransferIn || 0) + acc.totalLoanInflow;
-          const accOutflow = acc.totalExpense + (acc.totalTransferOut || 0) + acc.totalLoanOutflow;
+        {sortedAccounts.map((acc) => {
+          const accInflow =
+            acc.periodInflow ?? acc.totalIncome + (acc.totalTransferIn || 0) + acc.totalLoanInflow;
+          const accOutflow =
+            acc.periodOutflow ?? acc.totalExpense + (acc.totalTransferOut || 0) + acc.totalLoanOutflow;
           const totalCount = acc.transactionCount + acc.loanCount;
           const isConfirmingDel = acc.id && confirmDeleteId === acc.id;
           const brand = getAccountBrandTheme(acc.name, acc.accountType);
@@ -1090,22 +1162,26 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                   </span>
                 </div>
 
-                <div className="mt-3.5 grid grid-cols-1 min-[400px]:grid-cols-3 gap-2 text-xs">
-                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/40 px-2.5 py-2 min-w-0">
-                    <span className="text-[11px] text-slate-500 dark:text-slate-400 block">Opening</span>
-                    <span className="font-mono font-bold tabular-nums text-slate-800 dark:text-slate-200 block truncate">
+                <div className="mt-3.5 grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                  <div className="rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700/40 px-3 py-2 flex items-center justify-between gap-2 sm:block min-w-0">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">Opening</span>
+                    <span className="font-mono font-bold tabular-nums text-slate-800 dark:text-slate-200 sm:block sm:mt-0.5 whitespace-nowrap">
                       {fmt(acc.openingBalance)}
                     </span>
                   </div>
-                  <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/50 dark:border-emerald-900/40 px-2.5 py-2 min-w-0">
-                    <span className="text-[11px] text-emerald-700 dark:text-emerald-400 block">Inflow</span>
-                    <span className="font-mono font-bold tabular-nums text-emerald-800 dark:text-emerald-300 block truncate">
+                  <div className="rounded-xl bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200/50 dark:border-emerald-900/40 px-3 py-2 flex items-center justify-between gap-2 sm:block min-w-0">
+                    <span className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                      {flowTimeRange === 'all_time' ? 'Inflow' : `Inflow (${FLOW_TIME_RANGE_OPTIONS.find((o) => o.id === flowTimeRange)?.shortLabel || ''})`}
+                    </span>
+                    <span className="font-mono font-bold tabular-nums text-emerald-800 dark:text-emerald-300 sm:block sm:mt-0.5 whitespace-nowrap">
                       {maskBalances ? 'Rs. •••••' : `+${formatCurrency(accInflow, currency)}`}
                     </span>
                   </div>
-                  <div className="rounded-xl bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200/50 dark:border-rose-900/40 px-2.5 py-2 min-w-0">
-                    <span className="text-[11px] text-rose-700 dark:text-rose-400 block">Outflow</span>
-                    <span className="font-mono font-bold tabular-nums text-rose-800 dark:text-rose-300 block truncate">
+                  <div className="rounded-xl bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200/50 dark:border-rose-900/40 px-3 py-2 flex items-center justify-between gap-2 sm:block min-w-0">
+                    <span className="text-[11px] text-rose-700 dark:text-rose-400">
+                      {flowTimeRange === 'all_time' ? 'Outflow' : `Outflow (${FLOW_TIME_RANGE_OPTIONS.find((o) => o.id === flowTimeRange)?.shortLabel || ''})`}
+                    </span>
+                    <span className="font-mono font-bold tabular-nums text-rose-800 dark:text-rose-300 sm:block sm:mt-0.5 whitespace-nowrap">
                       {maskBalances ? 'Rs. •••••' : `-${formatCurrency(accOutflow, currency)}`}
                     </span>
                   </div>
